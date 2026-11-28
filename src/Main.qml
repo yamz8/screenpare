@@ -1,0 +1,588 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+ApplicationWindow {
+    id: win
+    width: 1280
+    height: 800
+    minimumWidth: 800
+    minimumHeight: 520
+    visible: true
+    title: backend.hasMedia ? "%1 — Screenpare".arg(backend.fileName) : "Screenpare"
+    color: theme.background
+
+    Material.theme: theme.light ? Material.Light : Material.Dark
+    Material.accent: theme.accent
+    Material.background: theme.background
+    Material.foreground: theme.foreground
+
+    readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    readonly property color muted: theme.colors.dark_foreground || theme.foreground
+    readonly property color panel: theme.colors.lighter_background || Qt.darker(theme.background, theme.light ? 1.04 : 0.8)
+
+    // 0 is the grid of every screen; 1 is the selected screen at its own pixels.
+    property int mode: 0
+    // The screens shown, in order, and which of them is selected.
+    readonly property var shown: backend.screens.filter(s => s.enabled)
+    property int selected: 0
+    readonly property var current: shown.length > 0 ? shown[Math.min(selected, shown.length - 1)] : null
+    // The height of a screen in the grid, changed with + and -.
+    property real tileSize: 170
+    // Draws every screen at its real size relative to the others.
+    property bool trueScale: false
+    // In the detail view, 1 is one screen pixel per pixel of this display.
+    property real zoom: 1
+
+    function screenName(s) {
+        if (!s)
+            return ""
+        switch (s.id) {
+        case "this": return qsTr("This screen (%1)").arg(s.name)
+        case "phone": return qsTr("Phone")
+        case "tablet": return qsTr("Tablet")
+        case "laptop-fhd": return qsTr("Laptop")
+        case "laptop-hidpi": return qsTr("HiDPI laptop")
+        case "desktop-fhd": return qsTr("Desktop monitor")
+        case "desktop-qhd": return qsTr("QHD monitor")
+        case "desktop-4k": return qsTr("4K monitor")
+        case "ultrawide": return qsTr("Ultrawide")
+        case "tv": return qsTr("Television")
+        }
+        return s.name
+    }
+    function number(value, decimals) {
+        void translator.language
+        return Number(value).toLocaleString(Qt.locale(), 'f', decimals)
+    }
+    function clock(seconds) {
+        const minutes = Math.floor(seconds / 60)
+        const rest = seconds - minutes * 60
+        return minutes + ":" + (rest < 10 ? "0" : "") + number(rest, 1)
+    }
+    function errorText() {
+        switch (backend.errorKind) {
+        case "unreadable": return qsTr("Can't open %1 as an image or a video.").arg(backend.errorDetail)
+        case "noffmpeg": return qsTr("Videos need %1, which isn't installed. Install ffmpeg to compare videos.").arg(backend.errorDetail)
+        case "noframe": return qsTr("ffmpeg couldn't read a frame: %1").arg(backend.errorDetail)
+        case "picker": return backend.errorDetail
+        }
+        return ""
+    }
+    // How big a screen is drawn in the grid. Its shape always; its size the
+    // same height for every screen, or in proportion to its physical size.
+    readonly property real maxPhysicalWidth: Math.max(1, ...shown.map(s => s.physicalWidth))
+    readonly property real pixelsPerInch: Math.min(tileSize / 7, Math.max(10, grid.width - 64) / maxPhysicalWidth)
+    function frameSize(s) {
+        if (trueScale)
+            return Qt.size(s.physicalWidth * pixelsPerInch, s.physicalHeight * pixelsPerInch)
+        return Qt.size(tileSize * s.width / s.height, tileSize)
+    }
+    function select(index) {
+        if (shown.length > 0)
+            selected = (index + shown.length) % shown.length
+    }
+    function bigger() {
+        if (mode === 1)
+            zoomBy(1.25)
+        else
+            tileSize = Math.min(420, tileSize * 1.2)
+    }
+    function zoomBy(factor) {
+        zoom = Math.max(0.05, Math.min(8, zoom * factor))
+    }
+    function fitZoom() {
+        if (!current)
+            return
+        zoom = Math.min(1, Math.min((detailView.width - 32) / current.width, (detailView.height - 32) / current.height)
+                           * Screen.devicePixelRatio)
+    }
+
+    Shortcut { sequence: "?"; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "O"; onActivated: backend.openDialog() }
+    Shortcut { sequence: "Ctrl+O"; onActivated: backend.openDialog() }
+    // One sequence each, so `omarchy agent look --keys` can press them.
+    Shortcut {
+        sequence: "Space"
+        enabled: backend.hasMedia && win.shown.length > 0
+        onActivated: win.mode = win.mode === 0 ? 1 : 0
+    }
+    Shortcut {
+        sequence: "Return"
+        enabled: backend.hasMedia && win.shown.length > 0
+        onActivated: win.mode = win.mode === 0 ? 1 : 0
+    }
+    Shortcut { sequence: "Escape"; enabled: win.mode === 1; onActivated: win.mode = 0 }
+    Shortcut { sequence: "Right"; onActivated: win.select(win.selected + (win.rightToLeft ? -1 : 1)) }
+    Shortcut { sequence: "Left"; onActivated: win.select(win.selected + (win.rightToLeft ? 1 : -1)) }
+    Shortcut { sequence: "F"; onActivated: backend.cycleFit() }
+    Shortcut { sequence: "T"; onActivated: win.trueScale = !win.trueScale }
+    Shortcut { sequence: "G"; onActivated: backend.grayscale = !backend.grayscale }
+    Shortcut { sequence: "R"; onActivated: backend.resetAdjustments() }
+    Shortcut { sequence: "+"; onActivated: win.bigger() }
+    Shortcut { sequence: "="; onActivated: win.bigger() }
+    Shortcut {
+        sequence: "-"
+        onActivated: win.mode === 1 ? win.zoomBy(0.8) : win.tileSize = Math.max(80, win.tileSize / 1.2)
+    }
+    Shortcut { sequence: "1"; enabled: win.mode === 1; onActivated: win.zoom = 1 }
+    Shortcut { sequence: "0"; enabled: win.mode === 1; onActivated: win.fitZoom() }
+    Shortcut { sequence: "."; enabled: backend.video; onActivated: backend.step(1) }
+    Shortcut { sequence: ","; enabled: backend.video; onActivated: backend.step(-1) }
+    Shortcut { sequence: ">"; enabled: backend.video; onActivated: backend.step(10) }
+    Shortcut { sequence: "<"; enabled: backend.video; onActivated: backend.step(-10) }
+
+    onModeChanged: if (mode === 1) zoom = 1
+
+    Item {
+        anchors.fill: parent
+        LayoutMirroring.enabled: win.rightToLeft
+        LayoutMirroring.childrenInherit: true
+
+        RowLayout {
+            anchors.fill: parent
+            spacing: 0
+
+            // The settings: the file, how it's fitted, what the screens do to
+            // it, and which screens are shown.
+            Rectangle {
+                Layout.preferredWidth: 300
+                Layout.fillHeight: true
+                color: win.panel
+
+                Flickable {
+                    id: sidebar
+                    anchors.fill: parent
+                    contentHeight: settings.implicitHeight + 40
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+
+                    ColumnLayout {
+                        id: settings
+                        x: 20
+                        y: 20
+                        width: sidebar.width - 40
+                        spacing: 4
+
+                        Button {
+                            id: openButton
+                            objectName: "openButton"
+                            Layout.fillWidth: true
+                            text: qsTr("Open image or video")
+                            highlighted: true
+                            focusPolicy: Qt.NoFocus
+                            Material.roundedScale: theme.radius
+                            onClicked: backend.openDialog()
+                            contentItem: Label {
+                                text: openButton.text
+                                font: openButton.font
+                                color: theme.accentForeground
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Label {
+                            objectName: "fileName"
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            visible: backend.hasMedia
+                            text: backend.fileName
+                            font.bold: true
+                            elide: Text.ElideMiddle
+                        }
+                        Label {
+                            objectName: "mediaSize"
+                            Layout.fillWidth: true
+                            visible: backend.hasMedia
+                            text: qsTr("%1 × %2 pixels").arg(backend.mediaWidth).arg(backend.mediaHeight)
+                            color: win.muted
+                            font.pixelSize: 12
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: backend.video
+                            text: qsTr("Frame at %1 of %2").arg(win.clock(backend.position)).arg(win.clock(backend.duration))
+                            color: win.muted
+                            font.pixelSize: 12
+                        }
+                        Slider {
+                            id: position
+                            Layout.fillWidth: true
+                            visible: backend.video && backend.duration > 0
+                            focusPolicy: Qt.NoFocus
+                            from: 0
+                            to: Math.max(0.1, backend.duration)
+                            value: backend.position
+                            // One grab when the handle is let go, not one per
+                            // pixel it moves.
+                            onPressedChanged: if (!pressed) backend.seek(value)
+                        }
+
+                        Label {
+                            text: qsTr("Fit")
+                            Layout.topMargin: 12
+                            font.bold: true
+                            color: theme.accent
+                        }
+                        Repeater {
+                            model: [qsTr("Fit, with bars"), qsTr("Fill, cropping"), qsTr("Stretch")]
+                            delegate: RadioButton {
+                                required property int index
+                                required property string modelData
+                                Layout.fillWidth: true
+                                text: modelData
+                                checked: backend.fitMode === index
+                                focusPolicy: Qt.NoFocus
+                                onClicked: backend.fitMode = index
+                                topPadding: 2
+                                bottomPadding: 2
+                            }
+                        }
+                        Switch {
+                            objectName: "trueScale"
+                            Layout.fillWidth: true
+                            text: qsTr("True physical size")
+                            checked: win.trueScale
+                            focusPolicy: Qt.NoFocus
+                            onToggled: win.trueScale = checked
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 12
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Display")
+                                font.bold: true
+                                color: theme.accent
+                            }
+                            ToolButton {
+                                text: qsTr("Reset")
+                                enabled: backend.adjusted
+                                focusPolicy: Qt.NoFocus
+                                Material.roundedScale: theme.radius
+                                onClicked: backend.resetAdjustments()
+                            }
+                        }
+                        Label {
+                            text: qsTr("Brightness %1%").arg(win.number(backend.brightness * 100, 0))
+                            font.pixelSize: 12
+                        }
+                        Slider {
+                            Layout.fillWidth: true
+                            from: 0.2
+                            to: 1
+                            value: backend.brightness
+                            focusPolicy: Qt.NoFocus
+                            onMoved: backend.brightness = value
+                        }
+                        Label {
+                            text: qsTr("Gamma %1").arg(win.number(backend.gamma, 1))
+                            font.pixelSize: 12
+                        }
+                        Slider {
+                            Layout.fillWidth: true
+                            from: 1.6
+                            to: 2.8
+                            stepSize: 0.1
+                            value: backend.gamma
+                            focusPolicy: Qt.NoFocus
+                            onMoved: backend.gamma = value
+                        }
+                        Label {
+                            text: qsTr("Night light %1 K").arg(win.number(backend.temperature, 0))
+                            font.pixelSize: 12
+                        }
+                        Slider {
+                            Layout.fillWidth: true
+                            from: 6500
+                            to: 2500
+                            stepSize: 100
+                            value: backend.temperature
+                            focusPolicy: Qt.NoFocus
+                            onMoved: backend.temperature = value
+                        }
+                        Switch {
+                            Layout.fillWidth: true
+                            text: qsTr("Grayscale")
+                            checked: backend.grayscale
+                            focusPolicy: Qt.NoFocus
+                            onToggled: backend.grayscale = checked
+                        }
+
+                        Label {
+                            text: qsTr("Screens")
+                            Layout.topMargin: 12
+                            font.bold: true
+                            color: theme.accent
+                        }
+                        Repeater {
+                            model: backend.screens
+                            delegate: CheckBox {
+                                required property int index
+                                required property var modelData
+                                Layout.fillWidth: true
+                                text: win.screenName(modelData)
+                                checked: modelData.enabled
+                                focusPolicy: Qt.NoFocus
+                                topPadding: 0
+                                bottomPadding: 0
+                                onToggled: backend.setScreenEnabled(index, checked)
+                            }
+                        }
+                    }
+                }
+            }
+
+            StackLayout {
+                id: pages
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: !backend.hasMedia ? 0 : win.mode === 0 ? 1 : 2
+
+                // Nothing open yet: say what to do.
+                Item {
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        width: Math.min(parent.width - 64, 460)
+                        spacing: 12
+                        Label {
+                            objectName: "emptyTitle"
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            text: backend.busy ? qsTr("Opening…") : qsTr("Drop an image or a video here")
+                            font.pixelSize: 24
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            visible: !backend.busy
+                            text: qsTr("or press O to open one, and see it on a phone, laptops, monitors and a television side by side.")
+                            color: win.muted
+                        }
+                    }
+                }
+
+                // Every screen at once.
+                Item {
+                    Flickable {
+                        id: grid
+                        objectName: "grid"
+                        anchors.fill: parent
+                        anchors.topMargin: errorBar.visible ? errorBar.height : 0
+                        contentWidth: width
+                        contentHeight: flow.implicitHeight + 48
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar {}
+
+                        Flow {
+                            id: flow
+                            x: 24
+                            y: 24
+                            width: grid.width - 48
+                            spacing: 28
+
+                            Repeater {
+                                model: win.shown
+                                delegate: ScreenTile {
+                                    required property int index
+                                    required property var modelData
+                                    objectName: "tile" + index
+                                    screen: modelData
+                                    title: win.screenName(modelData)
+                                    frameWidth: win.frameSize(modelData).width
+                                    frameHeight: win.frameSize(modelData).height
+                                    selected: win.selected === index
+                                    onClicked: win.selected = index
+                                    onActivated: { win.selected = index; win.mode = 1 }
+                                }
+                            }
+                        }
+                    }
+                    Label {
+                        anchors.centerIn: parent
+                        visible: win.shown.length === 0
+                        text: qsTr("Pick at least one screen on the left")
+                        color: win.muted
+                    }
+                }
+
+                // The selected screen, pixel for pixel.
+                Item {
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.topMargin: errorBar.visible ? errorBar.height : 0
+                        spacing: 0
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 48
+                            color: win.panel
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 20
+                                anchors.rightMargin: 20
+                                spacing: 16
+                                Label {
+                                    objectName: "detailTitle"
+                                    text: win.screenName(win.current)
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                    Layout.maximumWidth: 260
+                                }
+                                Label {
+                                    text: win.current ? qsTr("%1 × %2").arg(win.current.width).arg(win.current.height) : ""
+                                    color: win.muted
+                                }
+                                Item { Layout.fillWidth: true }
+                                Label {
+                                    objectName: "zoom"
+                                    text: qsTr("Zoom %1%").arg(win.number(win.zoom * 100, 0))
+                                    color: win.muted
+                                }
+                                Label {
+                                    text: qsTr("Esc to go back")
+                                    color: win.muted
+                                }
+                            }
+                        }
+
+                        Flickable {
+                            id: detailView
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+                            contentWidth: Math.max(width, full.width + 32)
+                            contentHeight: Math.max(height, full.height + 32)
+                            boundsBehavior: Flickable.StopAtBounds
+                            ScrollBar.vertical: ScrollBar {}
+                            ScrollBar.horizontal: ScrollBar {}
+
+                            Image {
+                                id: full
+                                objectName: "fullPicture"
+                                // Screen pixels map to this display's device
+                                // pixels, so 100% is the real sharpness.
+                                width: win.current ? win.current.width * win.zoom / Screen.devicePixelRatio : 0
+                                height: win.current ? win.current.height * win.zoom / Screen.devicePixelRatio : 0
+                                x: (detailView.contentWidth - width) / 2
+                                y: (detailView.contentHeight - height) / 2
+                                asynchronous: true
+                                cache: false
+                                smooth: win.zoom < 1
+                                mipmap: win.zoom < 1
+                                source: win.mode === 1 && win.current
+                                        ? "image://screen/%1x%2/%3".arg(win.current.width).arg(win.current.height).arg(backend.revision)
+                                        : ""
+                            }
+                            BusyIndicator {
+                                anchors.centerIn: parent
+                                running: full.status === Image.Loading
+                                visible: running
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // What went wrong stays in view until it's dismissed or the next
+        // file opens.
+        Rectangle {
+            id: errorBar
+            objectName: "errorBar"
+            x: win.rightToLeft ? 0 : 300
+            width: parent.width - 300
+            height: errorLabel.implicitHeight + 24
+            visible: backend.errorKind !== ""
+            color: theme.colors.red || "#c0392b"
+            Label {
+                id: errorLabel
+                anchors.left: parent.left
+                anchors.right: closeError.left
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 20
+                text: win.errorText()
+                wrapMode: Text.Wrap
+                color: "white"
+            }
+            ToolButton {
+                id: closeError
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: "✕"
+                focusPolicy: Qt.NoFocus
+                Material.foreground: "white"
+                onClicked: backend.clearError()
+            }
+        }
+
+        DropArea {
+            anchors.fill: parent
+            onDropped: drop => {
+                if (drop.hasUrls) {
+                    backend.open(drop.urls[0])
+                    drop.accept()
+                }
+            }
+        }
+    }
+
+    Popup {
+        id: help
+        objectName: "help"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        focus: true
+        padding: 24
+        background: Rectangle {
+            color: theme.background
+            border.color: theme.colors.selection || theme.foreground
+            radius: theme.radius
+        }
+
+        ColumnLayout {
+            spacing: 6
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            Repeater {
+                model: [
+                    { keys: "O", action: qsTr("Open an image or a video") },
+                    { keys: "← →", action: qsTr("Select the previous or next screen") },
+                    { keys: "Space", action: qsTr("Show the selected screen pixel for pixel, or go back") },
+                    { keys: "+ −", action: qsTr("Bigger or smaller screens, or zoom") },
+                    { keys: "1  0", action: qsTr("Zoom to 100%, or to fit the window") },
+                    { keys: "F", action: qsTr("Fit, fill or stretch") },
+                    { keys: "T", action: qsTr("Turn true physical size on or off") },
+                    { keys: "G", action: qsTr("Turn grayscale on or off") },
+                    { keys: "R", action: qsTr("Reset brightness, gamma and night light") },
+                    { keys: ", .", action: qsTr("A second back or forward in a video") },
+                    { keys: "< >", action: qsTr("Ten seconds back or forward in a video") },
+                    { keys: "?", action: qsTr("Show or hide the shortcuts") },
+                    { keys: "Q", action: qsTr("Quit") }
+                ]
+                delegate: RowLayout {
+                    required property var modelData
+                    spacing: 24
+
+                    Label {
+                        Layout.preferredWidth: 64
+                        text: modelData.keys
+                        color: theme.accent
+                        font.bold: true
+                    }
+                    Label { text: modelData.action }
+                }
+            }
+        }
+    }
+}

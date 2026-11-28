@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Screenpare
+Comment=See an image or video on many screens at once
+Comment[da]=Se et billede eller en video på mange skærme på én gang
+Exec=screenpare %f
+Icon=screenpare
+Terminal=false
+Categories=Graphics;Viewer;
+StartupWMClass=screenpare

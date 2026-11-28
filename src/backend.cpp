@@ -1,0 +1,318 @@
+#include "backend.h"
+
+#include <QFileInfo>
+#include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPointer>
+#include <QProcess>
+#include <QThreadPool>
+#include <algorithm>
+
+#include "filepicker.h"
+#include "screenprovider.h"
+
+namespace {
+
+// A frame grab asks for a moment this close to the end at the latest:
+// seeking to the very end decodes nothing.
+constexpr double EndMargin = 0.1;
+
+} // namespace
+
+Backend::Backend(FilePicker *picker, std::shared_ptr<RenderState> state, QObject *parent)
+    : QObject(parent), m_picker(picker), m_state(state ? std::move(state) : std::make_shared<RenderState>()),
+      m_screens(Screens::builtIn()) {
+    // Photos from cameras run past Qt's default 256 MB decode limit.
+    QImageReader::setAllocationLimit(1024);
+    if (m_picker) {
+        connect(m_picker, &FilePicker::openSelected, this, &Backend::open);
+        connect(m_picker, &FilePicker::failed, this, [this](const QString &message) { fail("picker", message); });
+    }
+}
+
+Backend::~Backend() = default;
+
+void Backend::addScreen(const ScreenPreset &screen) {
+    m_screens.prepend(screen);
+    emit screensChanged();
+}
+
+void Backend::setTools(const QString &ffmpeg, const QString &ffprobe) {
+    m_ffmpeg = ffmpeg;
+    m_ffprobe = ffprobe;
+}
+
+QString Backend::fileName() const {
+    return m_source.isEmpty() ? QString() : QFileInfo(m_source.toLocalFile()).fileName();
+}
+
+QVariantList Backend::screens() const {
+    QVariantList list;
+    for (const ScreenPreset &s : m_screens) {
+        const QSize logical = s.logical();
+        const QSizeF physical = s.physical();
+        const QSize media = m_media.size();
+        list << QVariantMap{
+            {"id", s.id},
+            {"name", s.name},
+            {"width", s.width},
+            {"height", s.height},
+            {"diagonal", s.diagonal},
+            {"scale", s.scale},
+            {"ppi", s.ppi()},
+            {"logicalWidth", logical.width()},
+            {"logicalHeight", logical.height()},
+            {"physicalWidth", physical.width()},
+            {"physicalHeight", physical.height()},
+            {"enabled", s.enabled},
+            {"magnification", Render::magnification(media, s.pixels(), m_mode)},
+            {"bars", Render::bars(media, s.pixels())},
+            {"cropped", Render::cropped(media, s.pixels())},
+        };
+    }
+    return list;
+}
+
+void Backend::setScreenEnabled(int index, bool enabled) {
+    if (index < 0 || index >= m_screens.size() || m_screens[index].enabled == enabled)
+        return;
+    m_screens[index].enabled = enabled;
+    emit screensChanged();
+}
+
+void Backend::setFitMode(int mode) {
+    const FitMode next = FitMode(std::clamp(mode, 0, 2));
+    if (next == m_mode)
+        return;
+    m_mode = next;
+    m_state->setMode(m_mode);
+    emit screensChanged();
+    settingsUpdated();
+}
+
+void Backend::cycleFit() {
+    setFitMode((fitMode() + 1) % 3);
+}
+
+void Backend::setBrightness(double value) {
+    value = std::clamp(value, 0.2, 1.0);
+    if (qFuzzyCompare(value, m_adjust.brightness))
+        return;
+    m_adjust.brightness = value;
+    settingsUpdated();
+}
+
+void Backend::setGamma(double value) {
+    value = std::clamp(value, 1.6, 2.8);
+    if (qFuzzyCompare(value, m_adjust.gamma))
+        return;
+    m_adjust.gamma = value;
+    settingsUpdated();
+}
+
+void Backend::setTemperature(int value) {
+    value = std::clamp(value, 2500, 6500);
+    if (value == m_adjust.temperature)
+        return;
+    m_adjust.temperature = value;
+    settingsUpdated();
+}
+
+void Backend::setGrayscale(bool value) {
+    if (value == m_adjust.grayscale)
+        return;
+    m_adjust.grayscale = value;
+    settingsUpdated();
+}
+
+void Backend::resetAdjustments() {
+    if (m_adjust.neutral())
+        return;
+    m_adjust = Adjustments();
+    settingsUpdated();
+}
+
+void Backend::settingsUpdated() {
+    m_state->setAdjustments(m_adjust);
+    emit settingsChanged();
+    bump();
+}
+
+void Backend::bump() {
+    ++m_revision;
+    emit revisionChanged();
+}
+
+void Backend::setBusy(bool busy) {
+    if (busy == m_busy)
+        return;
+    m_busy = busy;
+    emit busyChanged();
+}
+
+void Backend::fail(const QString &kind, const QString &detail) {
+    m_errorKind = kind;
+    m_errorDetail = detail;
+    emit errorChanged();
+}
+
+void Backend::clearError() {
+    if (m_errorKind.isEmpty())
+        return;
+    m_errorKind.clear();
+    m_errorDetail.clear();
+    emit errorChanged();
+}
+
+void Backend::openDialog() {
+    if (m_picker)
+        m_picker->openMedia();
+}
+
+void Backend::open(const QUrl &url) {
+    const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+    const int generation = ++m_generation;
+    clearError();
+    if (!QFileInfo(path).isFile()) {
+        fail("unreadable", path);
+        return;
+    }
+    setBusy(true);
+
+    // Decoding a large photo takes long enough to stall the window, so it
+    // happens on a worker; the answer comes back on the GUI thread. A file Qt
+    // can't decode as an image is tried as a video.
+    QPointer<Backend> self(this);
+    const QUrl source = QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath());
+    QThreadPool::globalInstance()->start([self, source, path, generation] {
+        QImageReader reader(path);
+        reader.setAutoTransform(true);
+        QImage image = reader.canRead() ? reader.read() : QImage();
+        if (!image.isNull())
+            image = image.convertToFormat(image.hasAlphaChannel() ? QImage::Format_ARGB32 : QImage::Format_RGB32);
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, source, image, generation] {
+                if (!self || generation != self->m_generation)
+                    return;
+                if (!image.isNull())
+                    self->showMedia(source, image, false, 0);
+                else
+                    self->probeVideo(source);
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void Backend::probeVideo(const QUrl &url) {
+    const int generation = m_generation;
+    auto *probe = new QProcess(this);
+    connect(probe, &QProcess::errorOccurred, this, [this, probe, generation](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        probe->deleteLater();
+        if (generation != m_generation)
+            return;
+        setBusy(false);
+        fail("noffmpeg", m_ffprobe);
+    });
+    connect(probe, &QProcess::finished, this, [this, probe, url, generation](int code) {
+        probe->deleteLater();
+        if (generation != m_generation)
+            return;
+        const QJsonObject info = QJsonDocument::fromJson(probe->readAllStandardOutput()).object();
+        const QJsonArray streams = info["streams"].toArray();
+        const bool hasVideo = std::any_of(streams.begin(), streams.end(),
+                                          [](const QJsonValue &s) { return s["codec_type"] == "video"; });
+        if (code != 0 || !hasVideo) {
+            setBusy(false);
+            fail("unreadable", url.toLocalFile());
+            return;
+        }
+        // A still image ffmpeg reads but Qt doesn't (AVIF without the plugin)
+        // has no duration, and is shown as its one frame.
+        m_videoPath = url.toLocalFile();
+        grabFrame(0, url, info["format"]["duration"].toString().toDouble());
+    });
+    probe->start(m_ffprobe, {"-v", "error", "-show_entries", "stream=codec_type:format=duration", "-of", "json",
+                             url.toLocalFile()});
+}
+
+void Backend::showMedia(const QUrl &url, const QImage &image, bool video, double duration) {
+    m_source = url;
+    m_media = image;
+    m_video = video;
+    m_duration = video ? duration : 0;
+    m_state->setMedia(image);
+    setBusy(false);
+    if (!qFuzzyIsNull(m_position)) {
+        m_position = 0;
+        emit positionChanged();
+    }
+    emit mediaChanged();
+    emit screensChanged();
+    bump();
+}
+
+void Backend::step(double seconds) {
+    if (m_video)
+        seek(m_position + seconds);
+}
+
+void Backend::seek(double seconds) {
+    if (!m_video || m_duration <= 0)
+        return;
+    seconds = std::clamp(seconds, 0.0, std::max(0.0, m_duration - EndMargin));
+    if (qFuzzyCompare(seconds + 1, m_position + 1))
+        return;
+    m_position = seconds;
+    emit positionChanged();
+    grabFrame(seconds);
+}
+
+void Backend::grabFrame(double seconds, const QUrl &opening, double duration) {
+    // Stepping quickly starts a grab per press; only the newest one's frame
+    // is shown, and the older ones are stopped.
+    const int generation = ++m_generation;
+    for (QProcess *old : findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly))
+        old->kill();
+    setBusy(true);
+    auto *grab = new QProcess(this);
+    connect(grab, &QProcess::finished, this, [this, grab, generation, opening, duration] {
+        grab->deleteLater();
+        if (generation != m_generation)
+            return;
+        QImage frame;
+        frame.loadFromData(grab->readAllStandardOutput(), "PNG");
+        setBusy(false);
+        if (frame.isNull()) {
+            fail("noframe", QString::fromUtf8(grab->readAllStandardError()).trimmed());
+            return;
+        }
+        if (!opening.isEmpty()) {
+            showMedia(opening, frame.convertToFormat(QImage::Format_RGB32), true, duration);
+            return;
+        }
+        m_media = frame.convertToFormat(QImage::Format_RGB32);
+        m_state->setMedia(m_media);
+        // A video can change size midway; the screens' numbers follow.
+        emit mediaChanged();
+        emit screensChanged();
+        bump();
+    });
+    connect(grab, &QProcess::errorOccurred, this, [this, grab, generation](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        grab->deleteLater();
+        if (generation == m_generation) {
+            setBusy(false);
+            fail("noffmpeg", m_ffmpeg);
+        }
+    });
+    // Seeking before -i jumps to the nearest keyframe and decodes forward,
+    // which lands on the exact frame and is fast on long files.
+    grab->start(m_ffmpeg, {"-v", "error", "-nostdin", "-ss", QString::number(seconds, 'f', 3), "-i", m_videoPath,
+                           "-frames:v", "1", "-an", "-sn", "-f", "image2pipe", "-c:v", "png", "-"});
+}
