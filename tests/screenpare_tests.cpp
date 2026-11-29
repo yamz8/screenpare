@@ -455,10 +455,12 @@ private slots:
         QCOMPARE(sharp.target.size(), QSize(3840, 2160));
         QVERIFY2(sharp.differs < 0.02, qPrintable(QString::number(sharp.differs)));
         QCOMPARE(sharp.detail, 0.25);
+        QVERIFY2(sharp.kept > 0.95, qPrintable(QString::number(sharp.kept)));
 
         const Comparison blurred = Compare::run(stripes, reference, small, FitMode::Fit, Adjustments());
         QVERIFY2(blurred.differs > 0.9, qPrintable(QString::number(blurred.differs)));
         QCOMPARE(blurred.detail, 0.0625);
+        QVERIFY2(blurred.kept < 0.1, qPrintable(QString::number(blurred.kept)));
         QCOMPARE(blurred.onlyReference, 0.0);
         // The difference paints the changed pixels, not the gray of unchanged ones.
         const QRgb hot = blurred.difference.pixel(1920, 1080);
@@ -548,6 +550,8 @@ private slots:
         QVERIFY(qRed(c.target.pixel(400, 300)) < 110);
         QVERIFY(c.differs > 0.99);
         QCOMPARE(c.detail, 1.0);
+        // A dim screen changes the picture, not its detail.
+        QCOMPARE(c.kept, 1.0);
     }
 
     void backendComparesWhileAsked() {
@@ -865,6 +869,7 @@ private slots:
         QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/difference/"));
         QTRY_COMPARE(item(targetPane, "picture")->property("status").toInt(), 1);
         QVERIFY(item(window->contentItem(), "differsLabel")->property("text").toString().endsWith("looks different"));
+        QVERIFY(item(window->contentItem(), "keptLabel")->property("text").toString().startsWith("Tablet keeps"));
         QTest::keyClick(window, Qt::Key_Right);
         QCOMPARE(backend.compareTarget(), QString("laptop-fhd"));
         QTRY_COMPARE(item(targetPane, "paneTitle")->property("text").toString(), QString("Laptop"));

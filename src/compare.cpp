@@ -82,6 +82,29 @@ QImage Compare::shrinkDifference(const QImage &difference, QSize size) {
     return out;
 }
 
+double Compare::fineDetail(const QImage &picture, const QImage &mask) {
+    // Light, not color: detail is where brightness changes. The weights are
+    // Rec. 709's, in eighths.
+    auto light = [](QRgb p) { return (2 * qRed(p) + 5 * qGreen(p) + qBlue(p)) / 8; };
+    // Every other row is as good a sample as all of them, at half the cost.
+    qint64 sum = 0;
+    for (int y = 1; y + 1 < picture.height(); y += 2) {
+        const auto *up = reinterpret_cast<const QRgb *>(picture.constScanLine(y - 1));
+        const auto *row = reinterpret_cast<const QRgb *>(picture.constScanLine(y));
+        const auto *down = reinterpret_cast<const QRgb *>(picture.constScanLine(y + 1));
+        const auto *m = reinterpret_cast<const QRgb *>(mask.constScanLine(y));
+        for (int x = 1; x + 1 < picture.width(); ++x) {
+            // Only inside what both show: an edge against what one of them
+            // doesn't show is not detail.
+            if ((qAlpha(m[x - 1]) & qAlpha(m[x + 1]) & qAlpha(up[x]) & qAlpha(down[x]) & qAlpha(row[x - 1])
+                 & qAlpha(row[x + 1])) != 255)
+                continue;
+            sum += std::abs(4 * light(row[x]) - light(row[x - 1]) - light(row[x + 1]) - light(up[x]) - light(down[x]));
+        }
+    }
+    return double(sum);
+}
+
 Comparison Compare::run(const QImage &media, const ScreenPreset &reference, const ScreenPreset &target,
                         FitMode mode, const Adjustments &adjust) {
     Comparison c;
@@ -96,6 +119,12 @@ Comparison Compare::run(const QImage &media, const ScreenPreset &reference, cons
 
     c.reference = onMedia(media, reference.pixels(), mode, Adjustments(), canvas);
     c.target = onMedia(media, target.pixels(), mode, adjust, canvas);
+
+    // Detail kept is about pixels alone, so it's measured with the other
+    // screen's settings neutral: a dim screen still has its pixels.
+    const QImage sharpness = adjust.neutral() ? c.target : onMedia(media, target.pixels(), mode, Adjustments(), canvas);
+    const double referenceDetail = fineDetail(c.reference, sharpness);
+    c.kept = referenceDetail > 0 ? std::clamp(fineDetail(sharpness, c.reference) / referenceDetail, 0.0, 1.0) : 1;
 
     const QRectF r = Render::placement(media.size(), reference.pixels(), mode);
     const QRectF t = Render::placement(media.size(), target.pixels(), mode);

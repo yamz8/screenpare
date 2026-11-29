@@ -23,6 +23,10 @@ struct Comparison {
     // How many pixels the other screen spends on the media, against the
     // reference; above 1 when it has more.
     double detail = 0;
+    // How much of the reference's fine detail (edges, texture, the finest
+    // lines) the other screen keeps where both show the picture, 0 to 1,
+    // whatever its brightness and color settings do.
+    double kept = 1;
     // The share of the reference's picture the other screen doesn't show, and
     // the other way round (different shapes crop differently).
     double onlyReference = 0;
@@ -41,6 +45,10 @@ constexpr int MaxSide = 8192;
 // strongest change in it, so a one-pixel line still shows zoomed out where
 // averaging would fade it to gray.
 QImage shrinkDifference(const QImage &difference, QSize size);
+
+// The fine detail in a picture: how much each pixel stands out from its four
+// neighbours, summed over the pixels where mask (and picture) is opaque.
+double fineDetail(const QImage &picture, const QImage &mask);
 
 // The media as a screen shows it, mapped back onto a canvas of canvasSize
 // that covers the whole media.

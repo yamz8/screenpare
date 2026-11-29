@@ -58,6 +58,7 @@ class Backend : public QObject {
     Q_PROPERTY(int compareHeight READ compareHeight NOTIFY comparisonChanged)
     Q_PROPERTY(double differs READ differs NOTIFY comparisonChanged)
     Q_PROPERTY(double detail READ detail NOTIFY comparisonChanged)
+    Q_PROPERTY(double detailKept READ detailKept NOTIFY comparisonChanged)
     Q_PROPERTY(double onlyReference READ onlyReference NOTIFY comparisonChanged)
     Q_PROPERTY(double onlyTarget READ onlyTarget NOTIFY comparisonChanged)
 
@@ -128,6 +129,7 @@ public:
     int compareHeight() const { return m_comparison.reference.height(); }
     double differs() const { return m_comparison.differs; }
     double detail() const { return m_comparison.detail; }
+    double detailKept() const { return m_comparison.kept; }
     double onlyReference() const { return m_comparison.onlyReference; }
     double onlyTarget() const { return m_comparison.onlyTarget; }
 

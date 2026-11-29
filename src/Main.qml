@@ -701,13 +701,19 @@ ApplicationWindow {
                                 anchors.leftMargin: 20
                                 anchors.rightMargin: 20
                                 spacing: 16
+                                // The one number that answers "what do I lose
+                                // on that screen?"
                                 Label {
-                                    objectName: "differsLabel"
+                                    objectName: "keptLabel"
                                     Layout.fillWidth: true
-                                    text: backend.compareWidth > 0
-                                          ? qsTr("%1 of the picture looks different").arg(win.percent(backend.differs))
-                                          : qsTr("Comparing…")
+                                    readonly property string name: win.screenName(win.targetScreen)
+                                    text: backend.compareWidth <= 0 ? qsTr("Comparing…")
+                                          : backend.detailKept > 0.995 ? qsTr("%1 keeps all of the detail").arg(name)
+                                          : qsTr("%1 keeps %2 of the detail").arg(name).arg(win.percent(backend.detailKept))
                                     font.bold: true
+                                    font.pixelSize: 16
+                                    color: backend.compareWidth > 0 && backend.detailKept < 0.6
+                                           ? (theme.colors.yellow || theme.accent) : theme.foreground
                                     elide: Text.ElideRight
                                 }
                                 BusyIndicator {
@@ -740,7 +746,7 @@ ApplicationWindow {
                                 Layout.fillHeight: true
                                 Layout.preferredWidth: 1
                                 partner: targetPane
-                                caption: qsTr("Reference, as the file was made")
+                                caption: qsTr("Reference")
                                 title: win.screenName(win.referenceScreen)
                                 details: win.specs(win.referenceScreen)
                                 source: win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
@@ -763,8 +769,7 @@ ApplicationWindow {
                                 Layout.fillHeight: true
                                 Layout.preferredWidth: 1
                                 partner: referencePane
-                                caption: win.showDifference ? qsTr("Where it differs from the reference")
-                                                            : qsTr("Compared with, scaled to the reference")
+                                caption: win.showDifference ? qsTr("Difference") : qsTr("Picture")
                                 title: win.screenName(win.targetScreen)
                                 details: win.specs(win.targetScreen)
                                 source: win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
@@ -791,6 +796,11 @@ ApplicationWindow {
                                 width: parent.width - 40
                                 spacing: 20
 
+                                Label {
+                                    objectName: "differsLabel"
+                                    text: qsTr("%1 of the picture looks different").arg(win.percent(backend.differs))
+                                    font.pixelSize: 12
+                                }
                                 Label {
                                     objectName: "detailFact"
                                     visible: !nothingToGain.visible

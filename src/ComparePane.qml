@@ -30,20 +30,16 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        ColumnLayout {
+        // Which screen, and what this side shows, on one line.
+        RowLayout {
             Layout.fillWidth: true
-            Layout.margins: 12
-            spacing: 1
-            Label {
-                Layout.fillWidth: true
-                text: pane.caption
-                color: theme.colors.dark_foreground || theme.foreground
-                font.pixelSize: 12
-                elide: Text.ElideRight
-            }
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            Layout.topMargin: 8
+            Layout.bottomMargin: 8
+            spacing: 8
             Label {
                 objectName: "paneTitle"
-                Layout.fillWidth: true
                 text: pane.title
                 font.bold: true
                 elide: Text.ElideRight
@@ -54,6 +50,12 @@ Item {
                 color: theme.colors.dark_foreground || theme.foreground
                 font.pixelSize: 12
                 elide: Text.ElideRight
+            }
+            Label {
+                text: pane.caption
+                color: theme.accent
+                font.pixelSize: 12
+                font.bold: true
             }
         }
 
