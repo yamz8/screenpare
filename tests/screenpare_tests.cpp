@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QMimeData>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -699,6 +700,37 @@ private slots:
         QVERIFY(!backend.grayscale());
         QTest::keyClick(window, Qt::Key_T);
         QVERIFY(item(window->contentItem(), "trueScale")->property("checked").toBool());
+
+        // The sidebar answers the mouse.
+        auto click = [&](const QString &name) {
+            auto *control = item(window->contentItem(), name);
+            QVERIFY2(control, qPrintable(name));
+            QTest::mouseClick(window, Qt::LeftButton, {},
+                              control->mapToScene(QPointF(control->width() / 2, control->height() / 2)).toPoint());
+        };
+        click("fit2");
+        QCOMPARE(backend.fitMode(), 2);
+        click("trueScale");
+        QVERIFY(!item(window->contentItem(), "trueScale")->property("checked").toBool());
+        click("screenCheck0");
+        QVERIFY(!backend.screens().at(0).toMap()["enabled"].toBool());
+        QTRY_VERIFY(item(window->contentItem(), "tile0")->property("screen").toMap()["id"] == "tablet");
+
+        // A file dropped on the window opens.
+        QImage dropped(640, 480, QImage::Format_RGB32);
+        dropped.fill(Qt::magenta);
+        QVERIFY(dropped.save(dir.filePath("dropped.png")));
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(dir.filePath("dropped.png"))});
+        const QPoint middle(window->width() / 2, window->height() / 2);
+        QDragEnterEvent enter(middle, Qt::CopyAction, &mime, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &enter);
+        QDragMoveEvent move(middle, Qt::CopyAction, &mime, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &move);
+        QDropEvent drop(QPointF(middle), Qt::CopyAction, &mime, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &drop);
+        QTRY_COMPARE(backend.fileName(), QString("dropped.png"));
+        QCOMPARE(backend.mediaWidth(), 640);
 
         // A file that can't be opened says so in the window.
         backend.open(QUrl::fromLocalFile(dir.filePath("gone.png")));

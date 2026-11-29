@@ -92,6 +92,10 @@ ApplicationWindow {
         else
             tileSize = Math.min(420, tileSize * 1.2)
     }
+    // The nearest logical position that falls on a whole device pixel.
+    function snap(value) {
+        return Math.round(value * displayScale) / displayScale
+    }
     // Zooming keeps the middle of what's in view in the middle.
     function setZoom(value) {
         const fx = (detailView.contentX + detailView.width / 2) / detailView.contentWidth
@@ -250,6 +254,7 @@ ApplicationWindow {
                             delegate: RadioButton {
                                 required property int index
                                 required property string modelData
+                                objectName: "fit" + index
                                 Layout.fillWidth: true
                                 text: modelData
                                 checked: backend.fitMode === index
@@ -342,6 +347,7 @@ ApplicationWindow {
                             delegate: CheckBox {
                                 required property int index
                                 required property var modelData
+                                objectName: "screenCheck" + index
                                 Layout.fillWidth: true
                                 text: win.screenName(modelData)
                                 checked: modelData.enabled
@@ -486,9 +492,12 @@ ApplicationWindow {
 
                             // Puts the point fx, fy (0 to 1 across the
                             // content) in the middle of the view.
+                            // Scrolls in whole device pixels, so the picture
+                            // never lands between them and blurs or drops a
+                            // pixel at a fractional scale.
                             function centerOn(fx, fy) {
-                                contentX = Math.max(0, Math.min(contentWidth - width, fx * contentWidth - width / 2))
-                                contentY = Math.max(0, Math.min(contentHeight - height, fy * contentHeight - height / 2))
+                                contentX = win.snap(Math.max(0, Math.min(contentWidth - width, fx * contentWidth - width / 2)))
+                                contentY = win.snap(Math.max(0, Math.min(contentHeight - height, fy * contentHeight - height / 2)))
                             }
 
                             Image {
@@ -498,8 +507,8 @@ ApplicationWindow {
                                 // pixels, so 100% is the real sharpness.
                                 width: win.current ? win.current.width * win.zoom / win.displayScale : 0
                                 height: win.current ? win.current.height * win.zoom / win.displayScale : 0
-                                x: (detailView.contentWidth - width) / 2
-                                y: (detailView.contentHeight - height) / 2
+                                x: win.snap((detailView.contentWidth - width) / 2)
+                                y: win.snap((detailView.contentHeight - height) / 2)
                                 asynchronous: true
                                 cache: false
                                 smooth: win.zoom < 1
@@ -568,6 +577,9 @@ ApplicationWindow {
         modal: true
         focus: true
         padding: 24
+        // Material's own dimming is a pale veil that washes out a dark
+        // theme; a dark scrim reads on light and dark themes alike.
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.55) }
         background: Rectangle {
             color: theme.background
             border.color: theme.colors.selection || theme.foreground
