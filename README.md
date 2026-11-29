@@ -21,7 +21,8 @@ Screenpare never changes the file it opens.
 | `Space` / `Enter` | Show the selected screen pixel for pixel, or go back |
 | `C` | Compare the selected screen with the reference, or go back |
 | `D` | In Compare, switch between the difference and the picture (`Space` too) |
-| `H` | Hide or show the side panel |
+| `V` | Fit, display and screen settings (or the ⚙ button) |
+| `H` | Hide or show the top bar |
 | `Esc` | Show every screen |
 | `+` `−` | Bigger or smaller screens; zoom in the pixel view and Compare |
 | `1` `0` | Zoom to 100%, or to fit the window |

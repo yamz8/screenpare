@@ -904,7 +904,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_R);
         QVERIFY(!backend.grayscale());
         QTest::keyClick(window, Qt::Key_T);
-        QVERIFY(item(window->contentItem(), "trueScale")->property("checked").toBool());
+        QVERIFY(window->property("trueScale").toBool());
 
         // The sidebar answers the mouse.
         auto click = [&](const QString &name) {
@@ -913,6 +913,10 @@ private slots:
             QTest::mouseClick(window, Qt::LeftButton, {},
                               control->mapToScene(QPointF(control->width() / 2, control->height() / 2)).toPoint());
         };
+        // The settings live in a menu off the top bar: the gear opens it.
+        auto *menu = window->findChild<QObject *>("viewMenu");
+        click("viewButton");
+        QTRY_VERIFY(menu->property("opened").toBool());
         click("fit2");
         QCOMPARE(backend.fitMode(), 2);
         click("trueScale");
@@ -920,6 +924,13 @@ private slots:
         click("screenCheck0");
         QVERIFY(!backend.screens().at(0).toMap()["enabled"].toBool());
         QTRY_VERIFY(item(window->contentItem(), "tile0")->property("screen").toMap()["id"] == "tablet");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        // V opens it from the keyboard.
+        QTest::keyClick(window, Qt::Key_V);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!menu->property("visible").toBool());
 
         // A file dropped on the window opens.
         QImage dropped(640, 480, QImage::Format_RGB32);
