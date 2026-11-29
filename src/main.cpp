@@ -68,6 +68,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("backend", &backend);
     // The engine owns the provider; the render state is shared with it.
     engine.addImageProvider("screen", new ScreenProvider(backend.renderState()));
+    engine.addImageProvider("compare", new CompareProvider(backend.renderState()));
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;

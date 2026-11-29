@@ -1,0 +1,103 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// One side of Compare: which screen it is, and its picture, which scrolls
+// together with the other side's.
+Item {
+    id: pane
+
+    required property string caption
+    required property string title
+    required property string details
+    required property string source
+    // The picture's size in this window's logical pixels.
+    required property real pictureWidth
+    required property real pictureHeight
+    required property bool smoothPicture
+    required property real displayScale
+    // The other side, which follows this one's scrolling, and it this one's.
+    property var partner: null
+    readonly property alias view: flick
+
+    function snap(value) {
+        return Math.round(value * displayScale) / displayScale
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.margins: 12
+            spacing: 1
+            Label {
+                Layout.fillWidth: true
+                text: pane.caption
+                color: theme.colors.dark_foreground || theme.foreground
+                font.pixelSize: 12
+                elide: Text.ElideRight
+            }
+            Label {
+                objectName: "paneTitle"
+                Layout.fillWidth: true
+                text: pane.title
+                font.bold: true
+                elide: Text.ElideRight
+            }
+            Label {
+                Layout.fillWidth: true
+                text: pane.details
+                color: theme.colors.dark_foreground || theme.foreground
+                font.pixelSize: 12
+                elide: Text.ElideRight
+            }
+        }
+
+        Flickable {
+            id: flick
+            objectName: "view"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            contentWidth: Math.max(width, pane.pictureWidth + 16)
+            contentHeight: Math.max(height, pane.pictureHeight + 16)
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.horizontal: ScrollBar {}
+            onContentXChanged: if (pane.partner && pane.partner.view.contentX !== contentX) pane.partner.view.contentX = contentX
+            onContentYChanged: if (pane.partner && pane.partner.view.contentY !== contentY) pane.partner.view.contentY = contentY
+
+            // Puts the point fx, fy (0 to 1 across the content) in the middle,
+            // on a whole device pixel.
+            function centerOn(fx, fy) {
+                contentX = pane.snap(Math.max(0, Math.min(contentWidth - width, fx * contentWidth - width / 2)))
+                contentY = pane.snap(Math.max(0, Math.min(contentHeight - height, fy * contentHeight - height / 2)))
+            }
+
+            // Black, so what a screen doesn't show reads
+            // as its bars do.
+            Rectangle {
+                x: picture.x
+                y: picture.y
+                width: picture.width
+                height: picture.height
+                color: "black"
+            }
+            Image {
+                id: picture
+                objectName: "picture"
+                width: pane.pictureWidth
+                height: pane.pictureHeight
+                x: pane.snap((flick.contentWidth - width) / 2)
+                y: pane.snap((flick.contentHeight - height) / 2)
+                asynchronous: true
+                cache: false
+                smooth: pane.smoothPicture
+                mipmap: pane.smoothPicture
+                source: pane.source
+            }
+        }
+    }
+}

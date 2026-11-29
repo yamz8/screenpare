@@ -22,7 +22,8 @@ ApplicationWindow {
     readonly property color muted: theme.colors.dark_foreground || theme.foreground
     readonly property color panel: theme.colors.lighter_background || Qt.darker(theme.background, theme.light ? 1.04 : 0.8)
 
-    // 0 is the grid of every screen; 1 is the selected screen at its own pixels.
+    // 0 is the grid of every screen; 1 is the selected screen at its own
+    // pixels; 2 compares two screens side by side.
     property int mode: 0
     // The screens shown, in order, and which of them is selected.
     readonly property var shown: backend.screens.filter(s => s.enabled)
@@ -38,6 +39,40 @@ ApplicationWindow {
     // scale up on Wayland, which would make 100% too small.
     readonly property real displayScale: backend.displayScale > 0 ? backend.displayScale : Screen.devicePixelRatio
 
+    // Compare shows the other screen's picture, or where it differs.
+    property bool showDifference: false
+    // Compare opens fitted to the window, and stays fitted until zoomed.
+    property bool compareFitted: true
+    readonly property real compareFitZoom: backend.compareWidth > 0
+        ? Math.min((referencePane.view.width - 16) / backend.compareWidth,
+                   (referencePane.view.height - 16) / backend.compareHeight) * displayScale
+        : 1
+    // The zoom in effect: in the pixel view, or in Compare.
+    readonly property real zoomNow: mode === 2 && compareFitted ? compareFitZoom : zoom
+    readonly property var activeView: mode === 2 ? referencePane.view : detailView
+    function screenById(id) {
+        return backend.screens.find(s => s.id === id) || null
+    }
+    readonly property var referenceScreen: screenById(backend.compareReference)
+    readonly property var targetScreen: screenById(backend.compareTarget)
+    function percent(value) {
+        return qsTr("%1%").arg(number(value * 100, 0))
+    }
+    function specs(s) {
+        if (!s)
+            return ""
+        return s.diagonal > 0
+               ? qsTr("%1 × %2 · %3″ · %4 ppi").arg(s.width).arg(s.height)
+                     .arg(number(s.diagonal, s.diagonal % 1 ? 1 : 0)).arg(number(s.ppi, 0))
+               : qsTr("%1 × %2").arg(s.width).arg(s.height)
+    }
+    function compare() {
+        // The screen picked in the grid is the one compared with.
+        if (mode !== 2 && current && current.id !== backend.compareReference)
+            backend.compareTarget = current.id
+        mode = 2
+    }
+
     function screenName(s) {
         if (!s)
             return ""
@@ -50,6 +85,7 @@ ApplicationWindow {
         case "desktop-fhd": return qsTr("Desktop monitor")
         case "desktop-qhd": return qsTr("QHD monitor")
         case "desktop-4k": return qsTr("4K monitor")
+        case "6k": return qsTr("6K display")
         case "ultrawide": return qsTr("Ultrawide")
         case "tv": return qsTr("Television")
         }
@@ -87,7 +123,7 @@ ApplicationWindow {
             selected = (index + shown.length) % shown.length
     }
     function bigger() {
-        if (mode === 1)
+        if (mode !== 0)
             zoomBy(1.25)
         else
             tileSize = Math.min(420, tileSize * 1.2)
@@ -98,15 +134,22 @@ ApplicationWindow {
     }
     // Zooming keeps the middle of what's in view in the middle.
     function setZoom(value) {
-        const fx = (detailView.contentX + detailView.width / 2) / detailView.contentWidth
-        const fy = (detailView.contentY + detailView.height / 2) / detailView.contentHeight
+        const view = activeView
+        const fx = (view.contentX + view.width / 2) / view.contentWidth
+        const fy = (view.contentY + view.height / 2) / view.contentHeight
         zoom = Math.max(0.05, Math.min(8, value))
-        Qt.callLater(detailView.centerOn, fx, fy)
+        if (mode === 2)
+            compareFitted = false
+        Qt.callLater(view.centerOn, fx, fy)
     }
     function zoomBy(factor) {
-        setZoom(zoom * factor)
+        setZoom(zoomNow * factor)
     }
     function fitZoom() {
+        if (mode === 2) {
+            compareFitted = true
+            return
+        }
         if (!current)
             return
         setZoom(Math.min(1, Math.min((detailView.width - 32) / current.width, (detailView.height - 32) / current.height)
@@ -118,19 +161,31 @@ ApplicationWindow {
     Shortcut { sequence: "O"; onActivated: backend.openDialog() }
     Shortcut { sequence: "Ctrl+O"; onActivated: backend.openDialog() }
     // One sequence each, so `omarchy agent look --keys` can press them.
+    // In Compare, Space flips between the other screen and the difference.
     Shortcut {
         sequence: "Space"
-        enabled: backend.hasMedia && win.shown.length > 0
-        onActivated: win.mode = win.mode === 0 ? 1 : 0
+        enabled: backend.hasMedia && (win.shown.length > 0 || win.mode === 2)
+        onActivated: win.mode === 2 ? win.showDifference = !win.showDifference : win.mode = win.mode === 0 ? 1 : 0
     }
     Shortcut {
         sequence: "Return"
-        enabled: backend.hasMedia && win.shown.length > 0
-        onActivated: win.mode = win.mode === 0 ? 1 : 0
+        enabled: backend.hasMedia && (win.shown.length > 0 || win.mode === 2)
+        onActivated: win.mode === 2 ? win.showDifference = !win.showDifference : win.mode = win.mode === 0 ? 1 : 0
     }
-    Shortcut { sequence: "Escape"; enabled: win.mode === 1; onActivated: win.mode = 0 }
-    Shortcut { sequence: "Right"; onActivated: win.select(win.selected + (win.rightToLeft ? -1 : 1)) }
-    Shortcut { sequence: "Left"; onActivated: win.select(win.selected + (win.rightToLeft ? 1 : -1)) }
+    Shortcut { sequence: "C"; enabled: backend.hasMedia; onActivated: win.mode === 2 ? win.mode = 0 : win.compare() }
+    Shortcut { sequence: "D"; enabled: win.mode === 2; onActivated: win.showDifference = !win.showDifference }
+    Shortcut { sequence: "Escape"; enabled: win.mode !== 0; onActivated: win.mode = 0 }
+    // In Compare, the arrows change the screen compared with.
+    function next(delta) {
+        if (rightToLeft)
+            delta = -delta
+        if (mode === 2)
+            backend.stepTarget(delta)
+        else
+            select(selected + delta)
+    }
+    Shortcut { sequence: "Right"; onActivated: win.next(1) }
+    Shortcut { sequence: "Left"; onActivated: win.next(-1) }
     Shortcut { sequence: "F"; onActivated: backend.cycleFit() }
     Shortcut { sequence: "T"; onActivated: win.trueScale = !win.trueScale }
     Shortcut { sequence: "G"; onActivated: backend.grayscale = !backend.grayscale }
@@ -139,19 +194,31 @@ ApplicationWindow {
     Shortcut { sequence: "="; onActivated: win.bigger() }
     Shortcut {
         sequence: "-"
-        onActivated: win.mode === 1 ? win.zoomBy(0.8) : win.tileSize = Math.max(80, win.tileSize / 1.2)
+        onActivated: win.mode !== 0 ? win.zoomBy(0.8) : win.tileSize = Math.max(80, win.tileSize / 1.2)
     }
-    Shortcut { sequence: "1"; enabled: win.mode === 1; onActivated: win.setZoom(1) }
-    Shortcut { sequence: "0"; enabled: win.mode === 1; onActivated: win.fitZoom() }
+    Shortcut { sequence: "1"; enabled: win.mode !== 0; onActivated: win.setZoom(1) }
+    Shortcut { sequence: "0"; enabled: win.mode !== 0; onActivated: win.fitZoom() }
     Shortcut { sequence: "."; enabled: backend.video; onActivated: backend.step(1) }
     Shortcut { sequence: ","; enabled: backend.video; onActivated: backend.step(-1) }
     Shortcut { sequence: ">"; enabled: backend.video; onActivated: backend.step(10) }
     Shortcut { sequence: "<"; enabled: backend.video; onActivated: backend.step(-10) }
 
     // The pixel view opens at 100% on the middle of the screen, not its corner.
-    onModeChanged: if (mode === 1) {
-        zoom = 1
-        Qt.callLater(detailView.centerOn, 0.5, 0.5)
+    // A comparison of a new size (the first, or another reference) starts in
+    // the middle, as the pixel view does.
+    readonly property int compareWidth: backend.compareWidth
+    readonly property int compareHeight: backend.compareHeight
+    onCompareWidthChanged: if (mode === 2) Qt.callLater(referencePane.view.centerOn, 0.5, 0.5)
+    onCompareHeightChanged: if (mode === 2) Qt.callLater(referencePane.view.centerOn, 0.5, 0.5)
+
+    onModeChanged: {
+        backend.comparing = mode === 2
+        if (mode === 1) {
+            zoom = 1
+            Qt.callLater(detailView.centerOn, 0.5, 0.5)
+        } else if (mode === 2) {
+            compareFitted = true
+        }
     }
     // Moving to another screen in the pixel view starts it in the middle too.
     onCurrentChanged: if (mode === 1) Qt.callLater(detailView.centerOn, 0.5, 0.5)
@@ -243,6 +310,56 @@ ApplicationWindow {
                             onPressedChanged: if (!pressed) backend.seek(value)
                         }
 
+                        // What Compare puts side by side.
+                        Label {
+                            text: qsTr("Compare")
+                            Layout.topMargin: 12
+                            visible: win.mode === 2
+                            font.bold: true
+                            color: theme.accent
+                        }
+                        Label {
+                            visible: win.mode === 2
+                            text: qsTr("Reference")
+                            font.pixelSize: 12
+                        }
+                        ComboBox {
+                            id: referenceBox
+                            objectName: "referenceBox"
+                            Layout.fillWidth: true
+                            visible: win.mode === 2
+                            focusPolicy: Qt.NoFocus
+                            Material.roundedScale: theme.radius
+                            model: backend.screens.map(s => win.screenName(s))
+                            currentIndex: backend.screens.findIndex(s => s.id === backend.compareReference)
+                            onActivated: index => backend.compareReference = backend.screens[index].id
+                        }
+                        Label {
+                            visible: win.mode === 2
+                            text: qsTr("Compared with")
+                            font.pixelSize: 12
+                        }
+                        ComboBox {
+                            id: targetBox
+                            objectName: "targetBox"
+                            Layout.fillWidth: true
+                            visible: win.mode === 2
+                            focusPolicy: Qt.NoFocus
+                            Material.roundedScale: theme.radius
+                            model: backend.screens.map(s => win.screenName(s))
+                            currentIndex: backend.screens.findIndex(s => s.id === backend.compareTarget)
+                            onActivated: index => backend.compareTarget = backend.screens[index].id
+                        }
+                        Switch {
+                            objectName: "differenceSwitch"
+                            Layout.fillWidth: true
+                            visible: win.mode === 2
+                            text: qsTr("Show the difference")
+                            checked: win.showDifference
+                            focusPolicy: Qt.NoFocus
+                            onToggled: win.showDifference = checked
+                        }
+
                         Label {
                             text: qsTr("Fit")
                             Layout.topMargin: 12
@@ -267,6 +384,7 @@ ApplicationWindow {
                         Switch {
                             objectName: "trueScale"
                             Layout.fillWidth: true
+                            visible: win.mode !== 2
                             text: qsTr("True physical size")
                             checked: win.trueScale
                             focusPolicy: Qt.NoFocus
@@ -289,6 +407,14 @@ ApplicationWindow {
                                 Material.roundedScale: theme.radius
                                 onClicked: backend.resetAdjustments()
                             }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: win.mode === 2
+                            text: qsTr("In Compare these change only the screen compared with; the reference shows the file as it was made.")
+                            wrapMode: Text.Wrap
+                            color: win.muted
+                            font.pixelSize: 12
                         }
                         Label {
                             text: qsTr("Brightness %1%").arg(win.number(backend.brightness * 100, 0))
@@ -338,6 +464,7 @@ ApplicationWindow {
 
                         Label {
                             text: qsTr("Screens")
+                            visible: win.mode !== 2
                             Layout.topMargin: 12
                             font.bold: true
                             color: theme.accent
@@ -349,6 +476,7 @@ ApplicationWindow {
                                 required property var modelData
                                 objectName: "screenCheck" + index
                                 Layout.fillWidth: true
+                                visible: win.mode !== 2
                                 text: win.screenName(modelData)
                                 checked: modelData.enabled
                                 focusPolicy: Qt.NoFocus
@@ -365,7 +493,7 @@ ApplicationWindow {
                 id: pages
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: !backend.hasMedia ? 0 : win.mode === 0 ? 1 : 2
+                currentIndex: !backend.hasMedia ? 0 : win.mode + 1
 
                 // Nothing open yet: say what to do.
                 Item {
@@ -525,6 +653,165 @@ ApplicationWindow {
                         }
                     }
                 }
+
+                // Two screens side by side, lined up pixel for pixel.
+                Item {
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.topMargin: errorBar.visible ? errorBar.height : 0
+                        spacing: 0
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 48
+                            color: win.panel
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 20
+                                anchors.rightMargin: 20
+                                spacing: 16
+                                Label {
+                                    objectName: "differsLabel"
+                                    Layout.fillWidth: true
+                                    text: backend.compareWidth > 0
+                                          ? qsTr("%1 of the picture looks different").arg(win.percent(backend.differs))
+                                          : qsTr("Comparing…")
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+                                BusyIndicator {
+                                    Layout.preferredWidth: 28
+                                    Layout.preferredHeight: 28
+                                    running: backend.compareBusy
+                                    visible: running
+                                }
+                                Label {
+                                    objectName: "compareZoom"
+                                    text: qsTr("Zoom %1%").arg(win.number(win.zoomNow * 100, 0))
+                                    color: win.muted
+                                }
+                                Label {
+                                    text: qsTr("Esc to go back")
+                                    color: win.muted
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: 1
+
+                            ComparePane {
+                                id: referencePane
+                                objectName: "referencePane"
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.preferredWidth: 1
+                                partner: targetPane
+                                caption: qsTr("Reference, as the file was made")
+                                title: win.screenName(win.referenceScreen)
+                                details: win.specs(win.referenceScreen)
+                                source: win.mode === 2 && backend.compareWidth > 0
+                                        ? "image://compare/reference/%1".arg(backend.compareRevision) : ""
+                                pictureWidth: backend.compareWidth * win.zoomNow / win.displayScale
+                                pictureHeight: backend.compareHeight * win.zoomNow / win.displayScale
+                                smoothPicture: win.zoomNow < 1
+                                displayScale: win.displayScale
+                            }
+                            Rectangle {
+                                Layout.fillHeight: true
+                                Layout.preferredWidth: 1
+                                color: theme.colors.selection || win.muted
+                            }
+                            ComparePane {
+                                id: targetPane
+                                objectName: "targetPane"
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.preferredWidth: 1
+                                partner: referencePane
+                                caption: win.showDifference ? qsTr("Where it differs from the reference")
+                                                            : qsTr("Compared with, scaled to the reference")
+                                title: win.screenName(win.targetScreen)
+                                details: win.specs(win.targetScreen)
+                                source: win.mode === 2 && backend.compareWidth > 0
+                                        ? "image://compare/%1/%2".arg(win.showDifference ? "difference" : "target")
+                                                                 .arg(backend.compareRevision)
+                                        : ""
+                                pictureWidth: backend.compareWidth * win.zoomNow / win.displayScale
+                                pictureHeight: backend.compareHeight * win.zoomNow / win.displayScale
+                                smoothPicture: win.zoomNow < 1
+                                displayScale: win.displayScale
+                            }
+                        }
+
+                        // Why they differ, in words.
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: facts.implicitHeight + 20
+                            color: win.panel
+                            Flow {
+                                id: facts
+                                x: 20
+                                y: 10
+                                width: parent.width - 40
+                                spacing: 20
+
+                                Label {
+                                    objectName: "detailFact"
+                                    readonly property string name: win.screenName(win.targetScreen)
+                                    text: backend.detail < 0.995
+                                          ? qsTr("%1 gives the picture %2 of the reference's pixels").arg(name).arg(win.percent(backend.detail))
+                                          : backend.detail > 1.005
+                                            ? qsTr("%1 gives the picture %2 more pixels than the reference").arg(name).arg(win.percent(backend.detail - 1))
+                                            : qsTr("Both give the picture the same pixels")
+                                    font.pixelSize: 12
+                                }
+                                Label {
+                                    visible: backend.onlyReference > 0.005
+                                    text: qsTr("%1 crops %2 of what the reference shows").arg(win.screenName(win.targetScreen))
+                                          .arg(win.percent(backend.onlyReference))
+                                    font.pixelSize: 12
+                                }
+                                Label {
+                                    visible: backend.onlyTarget > 0.005
+                                    text: qsTr("The reference crops %1 of what %2 shows").arg(win.percent(backend.onlyTarget))
+                                          .arg(win.screenName(win.targetScreen))
+                                    font.pixelSize: 12
+                                }
+                                Label {
+                                    visible: backend.adjusted
+                                    text: qsTr("Its display settings change brightness or color")
+                                    font.pixelSize: 12
+                                }
+                                Repeater {
+                                    model: win.showDifference ? [
+                                        { color: "#595959", text: qsTr("Unchanged") },
+                                        { color: "#ffdc28", text: qsTr("A little different") },
+                                        { color: "#ff2814", text: qsTr("Very different") },
+                                        { color: "#e628dc", text: qsTr("Shown on only one") }
+                                    ] : []
+                                    delegate: RowLayout {
+                                        required property var modelData
+                                        spacing: 6
+                                        Rectangle {
+                                            Layout.preferredWidth: 12
+                                            Layout.preferredHeight: 12
+                                            radius: Math.min(2, theme.radius)
+                                            color: modelData.color
+                                        }
+                                        Label {
+                                            text: modelData.text
+                                            font.pixelSize: 12
+                                            color: win.muted
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -596,6 +883,8 @@ ApplicationWindow {
                     { keys: "O", action: qsTr("Open an image or a video") },
                     { keys: "← →", action: qsTr("Select the previous or next screen") },
                     { keys: "Space", action: qsTr("Show the selected screen pixel for pixel, or go back") },
+                    { keys: "C", action: qsTr("Compare the selected screen with the reference, or go back") },
+                    { keys: "D", action: qsTr("In Compare, show where the two differ") },
                     { keys: "+ −", action: qsTr("Bigger or smaller screens, or zoom") },
                     { keys: "1  0", action: qsTr("Zoom to 100%, or to fit the window") },
                     { keys: "F", action: qsTr("Fit, fill or stretch") },

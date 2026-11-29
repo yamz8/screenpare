@@ -38,6 +38,8 @@ Backend::~Backend() = default;
 void Backend::addScreen(const ScreenPreset &screen) {
     m_screens.prepend(screen);
     emit screensChanged();
+    emit comparisonChanged();
+    scheduleCompare();
 }
 
 void Backend::detectScreen(const QString &hyprctl, const ScreenPreset &fallback) {
@@ -194,6 +196,119 @@ void Backend::settingsUpdated() {
 void Backend::bump() {
     ++m_revision;
     emit revisionChanged();
+    scheduleCompare();
+}
+
+int Backend::screenIndex(const QString &id) const {
+    for (int i = 0; i < m_screens.size(); ++i)
+        if (m_screens[i].id == id)
+            return i;
+    return -1;
+}
+
+void Backend::setComparing(bool on) {
+    if (on == m_comparing)
+        return;
+    m_comparing = on;
+    emit comparingChanged();
+    scheduleCompare();
+}
+
+QString Backend::compareReference() const {
+    if (screenIndex(m_reference) >= 0)
+        return m_reference;
+    return m_screens.isEmpty() ? QString() : m_screens.constFirst().id;
+}
+
+void Backend::setCompareReference(const QString &id) {
+    if (screenIndex(id) < 0 || id == compareReference())
+        return;
+    // Picking the screen compared with as the reference swaps the two.
+    if (id == compareTarget())
+        m_target = compareReference();
+    m_reference = id;
+    emit comparisonChanged();
+    scheduleCompare();
+}
+
+QString Backend::compareTarget() const {
+    const QString reference = compareReference();
+    if (!m_target.isEmpty() && m_target != reference && screenIndex(m_target) >= 0)
+        return m_target;
+    // This screen when it's known, a laptop otherwise.
+    for (const QString &id : {QStringLiteral("this"), QStringLiteral("laptop-fhd")})
+        if (id != reference && screenIndex(id) >= 0)
+            return id;
+    for (const ScreenPreset &s : m_screens)
+        if (s.id != reference)
+            return s.id;
+    return {};
+}
+
+void Backend::setCompareTarget(const QString &id) {
+    if (screenIndex(id) < 0 || id == compareTarget())
+        return;
+    if (id == compareReference())
+        m_reference = compareTarget();
+    m_target = id;
+    emit comparisonChanged();
+    scheduleCompare();
+}
+
+void Backend::stepTarget(int delta) {
+    const int count = int(m_screens.size());
+    if (count < 2)
+        return;
+    const int reference = screenIndex(compareReference());
+    int i = screenIndex(compareTarget());
+    do
+        i = ((i + delta) % count + count) % count;
+    while (i == reference);
+    setCompareTarget(m_screens[i].id);
+}
+
+void Backend::scheduleCompare() {
+    if (!m_comparing || m_media.isNull())
+        return;
+    if (m_compareRunning) {
+        m_compareDirty = true;
+        return;
+    }
+    startCompare();
+}
+
+void Backend::startCompare() {
+    const int reference = screenIndex(compareReference()), target = screenIndex(compareTarget());
+    if (reference < 0 || target < 0)
+        return;
+    m_compareRunning = true;
+    m_compareDirty = false;
+    emit compareBusyChanged();
+
+    // A 6K comparison takes a moment, so it runs on a worker, and settings
+    // that change meanwhile start one more when it's done rather than piling
+    // up one per slider step.
+    QPointer<Backend> self(this);
+    QThreadPool::globalInstance()->start([self, media = m_media, a = m_screens[reference], b = m_screens[target],
+                                          mode = m_mode, adjust = m_adjust] {
+        const Comparison result = Compare::run(media, a, b, mode, adjust);
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, result] {
+                if (!self)
+                    return;
+                self->m_compareRunning = false;
+                self->m_comparison = result;
+                self->m_state->setComparison(result);
+                ++self->m_compareRevision;
+                emit self->comparisonChanged();
+                if (self->m_compareDirty && self->m_comparing)
+                    self->startCompare();
+                else
+                    emit self->compareBusyChanged();
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void Backend::setBusy(bool busy) {

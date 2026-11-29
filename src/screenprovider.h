@@ -5,6 +5,7 @@
 #include <QQuickImageProvider>
 #include <memory>
 
+#include "compare.h"
 #include "render.h"
 
 // What every render reads: the media and the settings it is shown with. The
@@ -23,6 +24,9 @@ public:
     void setMedia(const QImage &media);
     void setMode(FitMode mode);
     void setAdjustments(const Adjustments &adjust);
+    // The latest comparison, which the compare provider hands out.
+    void setComparison(const Comparison &comparison);
+    Comparison comparison() const;
 
     // The long side of the copy used for small renders, so dragging a slider
     // redraws every screen without rescaling a 24 megapixel photo nine times.
@@ -31,6 +35,7 @@ public:
 private:
     mutable QMutex m_lock;
     Snapshot m_state;
+    Comparison m_comparison;
 };
 
 // image://screen/<width>x<height>/<revision>: the media on a screen of that
@@ -41,6 +46,18 @@ private:
 class ScreenProvider : public QQuickImageProvider {
 public:
     explicit ScreenProvider(std::shared_ptr<RenderState> state);
+
+    QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override;
+
+private:
+    std::shared_ptr<RenderState> m_state;
+};
+
+// image://compare/<reference|target|difference>/<revision>: a picture of the
+// latest comparison, at its full size or shrunk into the requested one.
+class CompareProvider : public QQuickImageProvider {
+public:
+    explicit CompareProvider(std::shared_ptr<RenderState> state);
 
     QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override;
 

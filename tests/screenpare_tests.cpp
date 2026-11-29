@@ -17,6 +17,7 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "compare.h"
 #include "render.h"
 #include "screenprovider.h"
 #include "screens.h"
@@ -436,6 +437,112 @@ private slots:
         QCOMPARE(backend.screens().at(0).toMap()["id"].toString(), QString("this"));
     }
 
+    void compareFindsTheDetailAScreenLoses() {
+        // Single-pixel stripes: a 1080p screen shows them, a quarter of the
+        // pixels averages them to gray.
+        QImage stripes(1920, 1080, QImage::Format_RGB32);
+        for (int x = 0; x < stripes.width(); ++x)
+            for (int y = 0; y < stripes.height(); ++y)
+                stripes.setPixel(x, y, x % 2 ? qRgb(255, 255, 255) : qRgb(0, 0, 0));
+        const ScreenPreset reference{"ref", "Reference", 3840, 2160, 27, 1};
+        const ScreenPreset same{"same", "Same", 1920, 1080, 24, 1};
+        const ScreenPreset small{"small", "Small", 960, 540, 10, 1};
+
+        // A 1080p file loses nothing on a 1080p screen next to a 4K one: the
+        // 4K screen has no more of it to show.
+        const Comparison sharp = Compare::run(stripes, reference, same, FitMode::Fit, Adjustments());
+        QCOMPARE(sharp.reference.size(), QSize(3840, 2160));
+        QCOMPARE(sharp.target.size(), QSize(3840, 2160));
+        QVERIFY2(sharp.differs < 0.02, qPrintable(QString::number(sharp.differs)));
+        QCOMPARE(sharp.detail, 0.25);
+
+        const Comparison blurred = Compare::run(stripes, reference, small, FitMode::Fit, Adjustments());
+        QVERIFY2(blurred.differs > 0.9, qPrintable(QString::number(blurred.differs)));
+        QCOMPARE(blurred.detail, 0.0625);
+        QCOMPARE(blurred.onlyReference, 0.0);
+        // The difference paints the changed pixels, not the gray of unchanged ones.
+        const QRgb hot = blurred.difference.pixel(1920, 1080);
+        QCOMPARE(qRed(hot), 255);
+        QVERIFY(qBlue(hot) < 60);
+    }
+
+    void compareFindsWhatACropCutsOff() {
+        QImage flat(1600, 900, QImage::Format_RGB32);
+        flat.fill(qRgb(40, 120, 200));
+        const ScreenPreset wide{"wide", "Wide", 1600, 900, 24, 1};
+        const ScreenPreset tall{"tall", "Tall", 900, 1600, 6, 1};
+
+        // Filling a portrait screen keeps the middle 900/1600 of the width.
+        const Comparison c = Compare::run(flat, wide, tall, FitMode::Fill, Adjustments());
+        QVERIFY(qAbs(c.onlyReference - (1 - 900.0 * 900 / 1600 / 1600)) < 0.01);
+        QCOMPARE(c.onlyTarget, 0.0);
+        QCOMPARE(c.difference.pixel(10, 450), qRgb(230, 40, 220));
+        QCOMPARE(qAlpha(c.target.pixel(10, 450)), 0);
+        QCOMPARE(qAlpha(c.target.pixel(800, 450)), 255);
+        // The flat middle reads the same on both.
+        QVERIFY(c.difference.pixel(800, 450) != qRgb(230, 40, 220));
+        QVERIFY(qRed(c.difference.pixel(800, 450)) < 100);
+
+        // Fit shows all of it on both, with bars on the tall one.
+        const Comparison fit = Compare::run(flat, wide, tall, FitMode::Fit, Adjustments());
+        QCOMPARE(fit.onlyReference, 0.0);
+        QVERIFY(fit.differs < 0.02);
+    }
+
+    void compareAdjustsOnlyTheOtherScreen() {
+        QImage gray(400, 300, QImage::Format_RGB32);
+        gray.fill(qRgb(128, 128, 128));
+        const ScreenPreset screen{"s", "S", 800, 600, 15, 1};
+        Adjustments dim;
+        dim.brightness = 0.5;
+        const Comparison c = Compare::run(gray, screen, screen, FitMode::Fit, dim);
+        QCOMPARE(qRed(c.reference.pixel(400, 300)), 128);
+        QVERIFY(qRed(c.target.pixel(400, 300)) < 110);
+        QVERIFY(c.differs > 0.99);
+        QCOMPARE(c.detail, 1.0);
+    }
+
+    void backendComparesWhileAsked() {
+        QTemporaryDir dir;
+        QImage image(640, 360, QImage::Format_RGB32);
+        image.fill(Qt::darkCyan);
+        QVERIFY(image.save(dir.filePath("a.png")));
+        Backend backend;
+        backend.open(QUrl::fromLocalFile(dir.filePath("a.png")));
+        QTRY_VERIFY(backend.hasMedia());
+
+        // A 6K reference and a laptop by default, and no work until asked.
+        QCOMPARE(backend.compareReference(), QString("6k"));
+        QCOMPARE(backend.compareTarget(), QString("laptop-fhd"));
+        QCOMPARE(backend.compareRevision(), 0);
+        backend.setComparing(true);
+        QTRY_COMPARE(backend.compareRevision(), 1);
+        QTRY_VERIFY(!backend.compareBusy());
+        QCOMPARE(backend.compareWidth(), 6016);
+        QCOMPARE(backend.compareHeight(), 3384);
+
+        // A setting change while comparing works it out again.
+        backend.setBrightness(0.5);
+        QTRY_VERIFY(backend.compareRevision() >= 2 && !backend.compareBusy());
+        QVERIFY(backend.differs() > 0.99);
+
+        // Stepping skips the reference; picking the reference swaps the two.
+        backend.setCompareTarget("desktop-4k");
+        backend.stepTarget(1);
+        QCOMPARE(backend.compareTarget(), QString("ultrawide"));
+        backend.stepTarget(-1);
+        QCOMPARE(backend.compareTarget(), QString("desktop-4k"));
+        backend.setCompareReference("desktop-4k");
+        QCOMPARE(backend.compareReference(), QString("desktop-4k"));
+        QCOMPARE(backend.compareTarget(), QString("6k"));
+
+        // This screen, once known, is what's compared with by default.
+        Backend fresh;
+        fresh.addScreen({"this", "eDP-1", 1920, 1080, 14, 1.25});
+        QCOMPARE(fresh.compareTarget(), QString("this"));
+        backend.setComparing(false);
+    }
+
     void themeFallsBack() {
         QTemporaryDir dir;
         Theme theme(dir.path());
@@ -641,6 +748,7 @@ private slots:
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
         engine.addImageProvider("screen", new ScreenProvider(backend.renderState()));
+        engine.addImageProvider("compare", new CompareProvider(backend.renderState()));
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -692,6 +800,37 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!full->isVisible());
 
+        // C compares the selected screen with the 6K reference.
+        QTest::keyClick(window, Qt::Key_C);
+        auto *referencePane = item(window->contentItem(), "referencePane");
+        auto *targetPane = item(window->contentItem(), "targetPane");
+        QTRY_VERIFY(referencePane->isVisible());
+        QVERIFY(backend.comparing());
+        QCOMPARE(item(referencePane, "paneTitle")->property("text").toString(), QString("6K display"));
+        QCOMPARE(item(targetPane, "paneTitle")->property("text").toString(), QString("Tablet"));
+        QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/target/"));
+        QTRY_COMPARE(item(targetPane, "picture")->property("status").toInt(), 1);
+        QVERIFY(item(window->contentItem(), "differsLabel")->property("text").toString().endsWith("looks different"));
+        QTest::keyClick(window, Qt::Key_Right);
+        QCOMPARE(backend.compareTarget(), QString("laptop-fhd"));
+        QTRY_COMPARE(item(targetPane, "paneTitle")->property("text").toString(), QString("Laptop"));
+        QTest::keyClick(window, Qt::Key_D);
+        QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/difference/"));
+        QVERIFY(item(window->contentItem(), "differenceSwitch")->property("checked").toBool());
+        QTest::keyClick(window, Qt::Key_1);
+        QCOMPARE(item(window->contentItem(), "compareZoom")->property("text").toString(), QString("Zoom 100%"));
+        // 100% opens on the middle, and both sides scroll together.
+        auto *leftView = item(referencePane, "view");
+        const qreal spare = leftView->property("contentWidth").toReal() - leftView->width();
+        QVERIFY(spare > 0);
+        QTRY_VERIFY2(qAbs(leftView->property("contentX").toReal() - spare / 2) < 2,
+                     qPrintable(QString::number(leftView->property("contentX").toReal())));
+        leftView->setProperty("contentX", 300);
+        QCOMPARE(item(targetPane, "view")->property("contentX").toReal(), 300.0);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!referencePane->isVisible());
+        QVERIFY(!backend.comparing());
+
         QTest::keyClick(window, Qt::Key_F);
         QCOMPARE(backend.fitMode(), 1);
         QTest::keyClick(window, Qt::Key_G);
@@ -723,9 +862,9 @@ private slots:
         QMimeData mime;
         mime.setUrls({QUrl::fromLocalFile(dir.filePath("dropped.png"))});
         const QPoint middle(window->width() / 2, window->height() / 2);
-        QDragEnterEvent enter(middle, Qt::CopyAction, &mime, Qt::NoButton, Qt::NoModifier);
+        QDragEnterEvent enter(QPointF(middle), Qt::CopyAction, &mime, Qt::NoButton, Qt::NoModifier);
         QCoreApplication::sendEvent(window, &enter);
-        QDragMoveEvent move(middle, Qt::CopyAction, &mime, Qt::NoButton, Qt::NoModifier);
+        QDragMoveEvent move(QPointF(middle), Qt::CopyAction, &mime, Qt::NoButton, Qt::NoModifier);
         QCoreApplication::sendEvent(window, &move);
         QDropEvent drop(QPointF(middle), Qt::CopyAction, &mime, Qt::NoButton, Qt::NoModifier);
         QCoreApplication::sendEvent(window, &drop);

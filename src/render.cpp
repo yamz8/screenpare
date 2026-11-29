@@ -94,6 +94,18 @@ void Render::adjust(QImage *image, const Adjustments &a) {
     }
 }
 
+void Render::draw(QPainter *painter, const QImage &media, const QRectF &rect) {
+    if (media.isNull() || rect.isEmpty())
+        return;
+    painter->setRenderHint(QPainter::SmoothPixmapTransform);
+    const QSize size(qCeil(rect.width()), qCeil(rect.height()));
+    if (size.width() < media.width() || size.height() < media.height())
+        painter->drawImage(rect, media.scaled(size.boundedTo(media.size()).expandedTo(QSize(1, 1)),
+                                              Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    else
+        painter->drawImage(rect, media);
+}
+
 QImage Render::screen(const QImage &media, QSize size, FitMode mode, const Adjustments &a) {
     if (size.isEmpty())
         return {};
@@ -101,8 +113,7 @@ QImage Render::screen(const QImage &media, QSize size, FitMode mode, const Adjus
     out.fill(Qt::black);
     if (!media.isNull()) {
         QPainter painter(&out);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        painter.drawImage(placement(media.size(), size, mode), media);
+        draw(&painter, media, placement(media.size(), size, mode));
     }
     adjust(&out, a);
     return out;

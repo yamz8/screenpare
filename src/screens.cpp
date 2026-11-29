@@ -28,6 +28,7 @@ QList<ScreenPreset> Screens::builtIn() {
         {"desktop-fhd", "Desktop monitor", 1920, 1080, 24, 1},
         {"desktop-qhd", "QHD monitor", 2560, 1440, 27, 1},
         {"desktop-4k", "4K monitor", 3840, 2160, 27, 1.5},
+        {"6k", "6K display", 6016, 3384, 32, 2},
         {"ultrawide", "Ultrawide", 3440, 1440, 34, 1},
         {"tv", "Television", 3840, 2160, 55, 2},
     };

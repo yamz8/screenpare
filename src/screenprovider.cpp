@@ -27,6 +27,16 @@ void RenderState::setAdjustments(const Adjustments &adjust) {
     m_state.adjust = adjust;
 }
 
+void RenderState::setComparison(const Comparison &comparison) {
+    QMutexLocker locker(&m_lock);
+    m_comparison = comparison;
+}
+
+Comparison RenderState::comparison() const {
+    QMutexLocker locker(&m_lock);
+    return m_comparison;
+}
+
 ScreenProvider::ScreenProvider(std::shared_ptr<RenderState> state)
     : QQuickImageProvider(QQuickImageProvider::Image, QQuickImageProvider::ForceAsynchronousImageLoading),
       m_state(std::move(state)) {}
@@ -59,6 +69,23 @@ QImage ScreenProvider::requestImage(const QString &id, QSize *size, const QSize 
                               : state.media;
 
     const QImage out = Render::screen(media, target, state.mode, state.adjust);
+    if (size)
+        *size = out.size();
+    return out;
+}
+
+CompareProvider::CompareProvider(std::shared_ptr<RenderState> state)
+    : QQuickImageProvider(QQuickImageProvider::Image, QQuickImageProvider::ForceAsynchronousImageLoading),
+      m_state(std::move(state)) {}
+
+QImage CompareProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize) {
+    const Comparison c = m_state->comparison();
+    const QString kind = id.section('/', 0, 0);
+    QImage out = kind == "reference" ? c.reference : kind == "target" ? c.target : kind == "difference" ? c.difference
+                                                                                                    : QImage();
+    if (!out.isNull() && requestedSize.isValid() && !requestedSize.isEmpty()
+        && (out.width() > requestedSize.width() || out.height() > requestedSize.height()))
+        out = out.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     if (size)
         *size = out.size();
     return out;

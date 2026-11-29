@@ -4,6 +4,8 @@
 #include <QRectF>
 #include <QSize>
 
+class QPainter;
+
 // How media that doesn't share the screen's shape is placed on it.
 enum class FitMode {
     Fit,     // all of it, with bars
@@ -37,6 +39,10 @@ double cropped(QSize mediaSize, QSize screenSize);
 
 // Red, green and blue multipliers for a white point, 6500 K being neutral.
 void whitePoint(int kelvin, double *red, double *green, double *blue);
+
+// Draws media into rect, averaging its pixels down when it shrinks, as a
+// real scaler does: plain bilinear sampling skips pixels and shimmers.
+void draw(QPainter *painter, const QImage &media, const QRectF &rect);
 
 // The picture as the screen shows it: media placed on a black screen of
 // screenSize, then the screen's adjustments applied.

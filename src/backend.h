@@ -6,6 +6,7 @@
 #include <QVariantList>
 #include <memory>
 
+#include "compare.h"
 #include "render.h"
 #include "screens.h"
 
@@ -43,6 +44,22 @@ class Backend : public QObject {
     // compositor says (1.25), not as Qt's QScreen rounds it (2). Zero until
     // known.
     Q_PROPERTY(double displayScale READ displayScale NOTIFY displayScaleChanged)
+
+    // Compare: the media on a reference screen and one other, pixel for
+    // pixel, worked out only while comparing is on. The screens go by id, so
+    // a screen added at the front of the list keeps both.
+    Q_PROPERTY(bool comparing READ comparing WRITE setComparing NOTIFY comparingChanged)
+    Q_PROPERTY(QString compareReference READ compareReference WRITE setCompareReference NOTIFY comparisonChanged)
+    Q_PROPERTY(QString compareTarget READ compareTarget WRITE setCompareTarget NOTIFY comparisonChanged)
+    Q_PROPERTY(bool compareBusy READ compareBusy NOTIFY compareBusyChanged)
+    // Changes with every finished comparison, so its image URLs change too.
+    Q_PROPERTY(int compareRevision READ compareRevision NOTIFY comparisonChanged)
+    Q_PROPERTY(int compareWidth READ compareWidth NOTIFY comparisonChanged)
+    Q_PROPERTY(int compareHeight READ compareHeight NOTIFY comparisonChanged)
+    Q_PROPERTY(double differs READ differs NOTIFY comparisonChanged)
+    Q_PROPERTY(double detail READ detail NOTIFY comparisonChanged)
+    Q_PROPERTY(double onlyReference READ onlyReference NOTIFY comparisonChanged)
+    Q_PROPERTY(double onlyTarget READ onlyTarget NOTIFY comparisonChanged)
 
 public:
     explicit Backend(FilePicker *picker = nullptr, std::shared_ptr<RenderState> state = {},
@@ -96,6 +113,23 @@ public:
     Q_INVOKABLE void setScreenEnabled(int index, bool enabled);
     Q_INVOKABLE void resetAdjustments();
     Q_INVOKABLE void clearError();
+    // The next or previous screen to compare with, past the reference.
+    Q_INVOKABLE void stepTarget(int delta);
+
+    bool comparing() const { return m_comparing; }
+    void setComparing(bool on);
+    QString compareReference() const;
+    void setCompareReference(const QString &id);
+    QString compareTarget() const;
+    void setCompareTarget(const QString &id);
+    bool compareBusy() const { return m_compareRunning; }
+    int compareRevision() const { return m_compareRevision; }
+    int compareWidth() const { return m_comparison.reference.width(); }
+    int compareHeight() const { return m_comparison.reference.height(); }
+    double differs() const { return m_comparison.differs; }
+    double detail() const { return m_comparison.detail; }
+    double onlyReference() const { return m_comparison.onlyReference; }
+    double onlyTarget() const { return m_comparison.onlyTarget; }
 
 signals:
     void mediaChanged();
@@ -106,6 +140,9 @@ signals:
     void screensChanged();
     void settingsChanged();
     void displayScaleChanged();
+    void comparingChanged();
+    void comparisonChanged();
+    void compareBusyChanged();
 
 private:
     void setBusy(bool busy);
@@ -116,6 +153,10 @@ private:
     void grabFrame(double seconds, const QUrl &opening = {}, double duration = 0);
     void settingsUpdated();
     void bump();
+    int screenIndex(const QString &id) const;
+    // Works the comparison out again, after the one running if there is one.
+    void scheduleCompare();
+    void startCompare();
 
     FilePicker *m_picker;
     std::shared_ptr<RenderState> m_state;
@@ -140,4 +181,13 @@ private:
     FitMode m_mode = FitMode::Fit;
     Adjustments m_adjust;
     double m_displayScale = 0;
+
+    bool m_comparing = false;
+    QString m_reference = "6k";
+    QString m_target;
+    bool m_compareRunning = false;
+    bool m_compareDirty = false;
+    int m_compareRevision = 0;
+    // The numbers of the latest comparison; its pictures are in m_state.
+    Comparison m_comparison;
 };

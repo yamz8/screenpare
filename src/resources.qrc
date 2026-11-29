@@ -2,6 +2,7 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="ScreenTile.qml">ScreenTile.qml</file>
+        <file alias="ComparePane.qml">ComparePane.qml</file>
         <file alias="screenpare.svg">../share/screenpare.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
