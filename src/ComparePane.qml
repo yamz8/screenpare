@@ -15,6 +15,8 @@ Item {
     required property real pictureWidth
     required property real pictureHeight
     required property bool smoothPicture
+    // The size to load the picture at, smaller when zoomed out; 0 for its own.
+    property size loadSize: Qt.size(0, 0)
     required property real displayScale
     // The other side, which follows this one's scrolling, and it this one's.
     property var partner: null
@@ -96,6 +98,7 @@ Item {
                 cache: false
                 smooth: pane.smoothPicture
                 mipmap: pane.smoothPicture
+                sourceSize: pane.loadSize
                 source: pane.source
             }
         }

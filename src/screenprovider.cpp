@@ -84,8 +84,11 @@ QImage CompareProvider::requestImage(const QString &id, QSize *size, const QSize
     QImage out = kind == "reference" ? c.reference : kind == "target" ? c.target : kind == "difference" ? c.difference
                                                                                                     : QImage();
     if (!out.isNull() && requestedSize.isValid() && !requestedSize.isEmpty()
-        && (out.width() > requestedSize.width() || out.height() > requestedSize.height()))
-        out = out.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        && (out.width() > requestedSize.width() || out.height() > requestedSize.height())) {
+        const QSize fitted = out.size().scaled(requestedSize, Qt::KeepAspectRatio);
+        out = kind == "difference" ? Compare::shrinkDifference(out, fitted)
+                                   : out.scaled(fitted, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    }
     if (size)
         *size = out.size();
     return out;

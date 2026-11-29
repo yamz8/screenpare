@@ -36,6 +36,52 @@ QImage Compare::onMedia(const QImage &media, QSize screenSize, FitMode mode, con
     return out;
 }
 
+QImage Compare::shrinkDifference(const QImage &difference, QSize size) {
+    size = size.boundedTo(difference.size()).expandedTo(QSize(1, 1));
+    if (difference.isNull() || size == difference.size())
+        return difference;
+    // How much a difference pixel says: gray is unchanged, red outranks
+    // yellow, and what only one screen shows outranks both.
+    auto rank = [](QRgb p) {
+        if (qRed(p) == qGreen(p) && qGreen(p) == qBlue(p))
+            return -1;
+        if (qBlue(p) > 150)
+            return 1000;
+        return 255 - qGreen(p);
+    };
+    QImage out(size, QImage::Format_RGB32);
+    for (int oy = 0; oy < size.height(); ++oy) {
+        const int y0 = int(qint64(oy) * difference.height() / size.height());
+        const int y1 = std::max(y0 + 1, int(qint64(oy + 1) * difference.height() / size.height()));
+        auto *line = reinterpret_cast<QRgb *>(out.scanLine(oy));
+        for (int ox = 0; ox < size.width(); ++ox) {
+            const int x0 = int(qint64(ox) * difference.width() / size.width());
+            const int x1 = std::max(x0 + 1, int(qint64(ox + 1) * difference.width() / size.width()));
+            QRgb best = 0;
+            int bestRank = -1;
+            qint64 gray = 0, count = 0;
+            for (int y = y0; y < y1; ++y) {
+                const auto *src = reinterpret_cast<const QRgb *>(difference.constScanLine(y));
+                for (int x = x0; x < x1; ++x) {
+                    const int r = rank(src[x]);
+                    if (r > bestRank) {
+                        bestRank = r;
+                        best = src[x];
+                    }
+                    gray += qRed(src[x]);
+                    ++count;
+                }
+            }
+            if (bestRank < 0) {
+                const int g = int(gray / std::max<qint64>(1, count));
+                best = qRgb(g, g, g);
+            }
+            line[ox] = best;
+        }
+    }
+    return out;
+}
+
 Comparison Compare::run(const QImage &media, const ScreenPreset &reference, const ScreenPreset &target,
                         FitMode mode, const Adjustments &adjust) {
     Comparison c;

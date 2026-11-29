@@ -466,6 +466,17 @@ private slots:
         QVERIFY(qBlue(hot) < 60);
     }
 
+    void shrinkingKeepsAThinLineOfDifference() {
+        QImage difference(400, 400, QImage::Format_RGB32);
+        difference.fill(qRgb(40, 40, 40));
+        for (int y = 0; y < 400; ++y)
+            difference.setPixel(201, y, qRgb(255, 40, 20));
+        const QImage small = Compare::shrinkDifference(difference, QSize(50, 50));
+        QCOMPARE(small.size(), QSize(50, 50));
+        QCOMPARE(small.pixel(25, 10), qRgb(255, 40, 20));
+        QCOMPARE(small.pixel(5, 10), qRgb(40, 40, 40));
+    }
+
     void compareFindsWhatACropCutsOff() {
         QImage flat(1600, 900, QImage::Format_RGB32);
         flat.fill(qRgb(40, 120, 200));
@@ -813,15 +824,17 @@ private slots:
         QVERIFY(backend.comparing());
         QCOMPARE(item(referencePane, "paneTitle")->property("text").toString(), QString("6K display"));
         QCOMPARE(item(targetPane, "paneTitle")->property("text").toString(), QString("Tablet"));
-        QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/target/"));
+        // It opens on the difference; D shows the picture.
+        QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/difference/"));
         QTRY_COMPARE(item(targetPane, "picture")->property("status").toInt(), 1);
         QVERIFY(item(window->contentItem(), "differsLabel")->property("text").toString().endsWith("looks different"));
         QTest::keyClick(window, Qt::Key_Right);
         QCOMPARE(backend.compareTarget(), QString("laptop-fhd"));
         QTRY_COMPARE(item(targetPane, "paneTitle")->property("text").toString(), QString("Laptop"));
         QTest::keyClick(window, Qt::Key_D);
+        QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/target/"));
+        QTest::keyClick(window, Qt::Key_D);
         QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/difference/"));
-        QVERIFY(item(window->contentItem(), "differenceSwitch")->property("checked").toBool());
         QTest::keyClick(window, Qt::Key_1);
         QCOMPARE(item(window->contentItem(), "compareZoom")->property("text").toString(), QString("Zoom 100%"));
         // 100% opens on the middle, and both sides scroll together.
@@ -832,6 +845,12 @@ private slots:
                      qPrintable(QString::number(leftView->property("contentX").toReal())));
         leftView->setProperty("contentX", 300);
         QCOMPARE(item(targetPane, "view")->property("contentX").toReal(), 300.0);
+        // H hides the side panel for more room, and brings it back.
+        auto *openButton = item(window->contentItem(), "openButton");
+        QTest::keyClick(window, Qt::Key_H);
+        QTRY_VERIFY(!openButton->isVisible());
+        QTest::keyClick(window, Qt::Key_H);
+        QTRY_VERIFY(openButton->isVisible());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!referencePane->isVisible());
         QVERIFY(!backend.comparing());

@@ -41,7 +41,22 @@ ApplicationWindow {
     readonly property real displayScale: backend.displayScale > 0 ? backend.displayScale : Screen.devicePixelRatio
 
     // Compare shows the other screen's picture, or where it differs.
-    property bool showDifference: false
+    property bool showDifference: true
+    // The side panel, hidden with H; the display settings fold open in it,
+    // and are open whenever they're in use.
+    property bool sidebarShown: true
+    readonly property real sidebarWidth: sidebarShown ? 248 : 0
+    property bool displayOpen: backend.adjusted
+    // The size to load a comparison picture at: halved for every halving of
+    // the zoom below 100%, so zoomed out it's shrunk once, carefully, rather
+    // than by the graphics card, and reloads only at each halving.
+    readonly property size compareLoadSize: {
+        const halvings = zoomNow >= 1 ? 0 : Math.floor(Math.log(1 / zoomNow) / Math.LN2)
+        if (halvings <= 0 || backend.compareWidth <= 0)
+            return Qt.size(0, 0)
+        const f = Math.pow(2, halvings)
+        return Qt.size(Math.ceil(backend.compareWidth / f), Math.ceil(backend.compareHeight / f))
+    }
     // Compare opens fitted to the window, and stays fitted until zoomed.
     property bool compareFitted: true
     readonly property real compareFitZoom: backend.compareWidth > 0
@@ -174,6 +189,7 @@ ApplicationWindow {
         onActivated: win.mode === 2 ? win.showDifference = !win.showDifference : win.mode = win.mode === 0 ? 1 : 0
     }
     Shortcut { sequence: "C"; enabled: backend.hasMedia; onActivated: win.mode === 2 ? win.mode = 0 : win.compare() }
+    Shortcut { sequence: "H"; onActivated: win.sidebarShown = !win.sidebarShown }
     Shortcut { sequence: "D"; enabled: win.mode === 2; onActivated: win.showDifference = !win.showDifference }
     Shortcut { sequence: "Escape"; enabled: win.mode !== 0; onActivated: win.mode = 0 }
     // In Compare, the arrows change the screen compared with.
@@ -233,26 +249,27 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
-            // The settings: the file, how it's fitted, what the screens do to
-            // it, and which screens are shown.
+            // The settings: the file, what's compared, how it's fitted, and
+            // what the screens do to it. H hides it for more room.
             Rectangle {
-                Layout.preferredWidth: 300
+                Layout.preferredWidth: win.sidebarWidth
                 Layout.fillHeight: true
+                visible: win.sidebarWidth > 0
                 color: win.panel
 
                 Flickable {
                     id: sidebar
                     anchors.fill: parent
-                    contentHeight: settings.implicitHeight + 40
+                    contentHeight: settings.implicitHeight + 32
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar {}
 
                     ColumnLayout {
                         id: settings
-                        x: 20
-                        y: 20
-                        width: sidebar.width - 40
+                        x: 16
+                        y: 16
+                        width: sidebar.width - 32
                         spacing: 4
 
                         Button {
@@ -262,6 +279,9 @@ ApplicationWindow {
                             text: qsTr("Open image or video")
                             highlighted: true
                             focusPolicy: Qt.NoFocus
+                            topInset: 0
+                            bottomInset: 0
+                            implicitHeight: 36
                             Material.roundedScale: theme.radius
                             onClicked: backend.openDialog()
                             contentItem: Label {
@@ -287,16 +307,13 @@ ApplicationWindow {
                             objectName: "mediaSize"
                             Layout.fillWidth: true
                             visible: backend.hasMedia
-                            text: qsTr("%1 × %2 pixels").arg(backend.mediaWidth).arg(backend.mediaHeight)
+                            text: backend.video
+                                  ? qsTr("%1 × %2 · frame at %3 of %4").arg(backend.mediaWidth).arg(backend.mediaHeight)
+                                        .arg(win.clock(backend.position)).arg(win.clock(backend.duration))
+                                  : qsTr("%1 × %2 pixels").arg(backend.mediaWidth).arg(backend.mediaHeight)
                             color: win.muted
                             font.pixelSize: 12
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            visible: backend.video
-                            text: qsTr("Frame at %1 of %2").arg(win.clock(backend.position)).arg(win.clock(backend.duration))
-                            color: win.muted
-                            font.pixelSize: 12
+                            elide: Text.ElideRight
                         }
                         Slider {
                             id: position
@@ -313,52 +330,53 @@ ApplicationWindow {
 
                         // What Compare puts side by side.
                         Label {
-                            text: qsTr("Compare")
+                            text: qsTr("Reference")
                             Layout.topMargin: 12
                             visible: win.mode === 2
                             font.bold: true
                             color: theme.accent
                         }
-                        Label {
-                            visible: win.mode === 2
-                            text: qsTr("Reference")
-                            font.pixelSize: 12
-                        }
                         ComboBox {
-                            id: referenceBox
                             objectName: "referenceBox"
                             Layout.fillWidth: true
                             visible: win.mode === 2
                             focusPolicy: Qt.NoFocus
+                            implicitHeight: 40
+                            topInset: 0
+                            bottomInset: 0
                             Material.roundedScale: theme.radius
                             model: backend.screens.map(s => win.screenName(s))
                             currentIndex: backend.screens.findIndex(s => s.id === backend.compareReference)
                             onActivated: index => backend.compareReference = backend.screens[index].id
                         }
                         Label {
-                            visible: win.mode === 2
                             text: qsTr("Compared with")
-                            font.pixelSize: 12
+                            Layout.topMargin: 8
+                            visible: win.mode === 2
+                            font.bold: true
+                            color: theme.accent
                         }
                         ComboBox {
-                            id: targetBox
                             objectName: "targetBox"
                             Layout.fillWidth: true
                             visible: win.mode === 2
                             focusPolicy: Qt.NoFocus
+                            implicitHeight: 40
+                            topInset: 0
+                            bottomInset: 0
                             Material.roundedScale: theme.radius
                             model: backend.screens.map(s => win.screenName(s))
                             currentIndex: backend.screens.findIndex(s => s.id === backend.compareTarget)
                             onActivated: index => backend.compareTarget = backend.screens[index].id
                         }
-                        Switch {
-                            objectName: "differenceSwitch"
+                        Segmented {
                             Layout.fillWidth: true
+                            Layout.topMargin: 4
                             visible: win.mode === 2
-                            text: qsTr("Show the difference")
-                            checked: win.showDifference
-                            focusPolicy: Qt.NoFocus
-                            onToggled: win.showDifference = checked
+                            namePrefix: "show"
+                            labels: [qsTr("Difference"), qsTr("Picture")]
+                            current: win.showDifference ? 0 : 1
+                            onPicked: index => win.showDifference = index === 0
                         }
 
                         Label {
@@ -367,105 +385,111 @@ ApplicationWindow {
                             font.bold: true
                             color: theme.accent
                         }
-                        Repeater {
-                            model: [qsTr("Fit, with bars"), qsTr("Fill, cropping"), qsTr("Stretch")]
-                            delegate: RadioButton {
-                                required property int index
-                                required property string modelData
-                                objectName: "fit" + index
-                                Layout.fillWidth: true
-                                text: modelData
-                                checked: backend.fitMode === index
-                                focusPolicy: Qt.NoFocus
-                                onClicked: backend.fitMode = index
-                                topPadding: 2
-                                bottomPadding: 2
-                            }
+                        Segmented {
+                            Layout.fillWidth: true
+                            namePrefix: "fit"
+                            labels: [qsTr("Fit"), qsTr("Fill"), qsTr("Stretch")]
+                            current: backend.fitMode
+                            onPicked: index => backend.fitMode = index
                         }
                         Switch {
                             objectName: "trueScale"
                             Layout.fillWidth: true
-                            visible: win.mode !== 2
+                            visible: win.mode === 0
                             text: qsTr("True physical size")
                             checked: win.trueScale
                             focusPolicy: Qt.NoFocus
                             onToggled: win.trueScale = checked
                         }
 
+                        // The display settings fold away; most comparisons
+                        // never need them.
                         RowLayout {
                             Layout.fillWidth: true
                             Layout.topMargin: 12
+                            spacing: 4
                             Label {
+                                objectName: "displayToggle"
                                 Layout.fillWidth: true
-                                text: qsTr("Display")
+                                text: (win.displayOpen ? "▾ " : "▸ ") + qsTr("Display settings")
                                 font.bold: true
                                 color: theme.accent
+                                elide: Text.ElideRight
+                                TapHandler { onTapped: win.displayOpen = !win.displayOpen }
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
                             }
                             ToolButton {
+                                visible: backend.adjusted
                                 text: qsTr("Reset")
-                                enabled: backend.adjusted
                                 focusPolicy: Qt.NoFocus
+                                implicitHeight: 32
                                 Material.roundedScale: theme.radius
                                 onClicked: backend.resetAdjustments()
                             }
                         }
-                        Label {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            visible: win.mode === 2
-                            text: qsTr("In Compare these change only the screen compared with; the reference shows the file as it was made.")
-                            wrapMode: Text.Wrap
-                            color: win.muted
-                            font.pixelSize: 12
-                        }
-                        Label {
-                            text: qsTr("Brightness %1%").arg(win.number(backend.brightness * 100, 0))
-                            font.pixelSize: 12
-                        }
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 0.2
-                            to: 1
-                            value: backend.brightness
-                            focusPolicy: Qt.NoFocus
-                            onMoved: backend.brightness = value
-                        }
-                        Label {
-                            text: qsTr("Gamma %1").arg(win.number(backend.gamma, 1))
-                            font.pixelSize: 12
-                        }
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 1.6
-                            to: 2.8
-                            stepSize: 0.1
-                            value: backend.gamma
-                            focusPolicy: Qt.NoFocus
-                            onMoved: backend.gamma = value
-                        }
-                        Label {
-                            text: qsTr("Night light %1 K").arg(win.number(backend.temperature, 0))
-                            font.pixelSize: 12
-                        }
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 6500
-                            to: 2500
-                            stepSize: 100
-                            value: backend.temperature
-                            focusPolicy: Qt.NoFocus
-                            onMoved: backend.temperature = value
-                        }
-                        Switch {
-                            Layout.fillWidth: true
-                            text: qsTr("Grayscale")
-                            checked: backend.grayscale
-                            focusPolicy: Qt.NoFocus
-                            onToggled: backend.grayscale = checked
+                            visible: win.displayOpen
+                            spacing: 0
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.bottomMargin: 4
+                                visible: win.mode === 2
+                                text: qsTr("Only the screen compared with")
+                                wrapMode: Text.Wrap
+                                color: win.muted
+                                font.pixelSize: 12
+                            }
+                            Label {
+                                text: qsTr("Brightness %1%").arg(win.number(backend.brightness * 100, 0))
+                                font.pixelSize: 12
+                            }
+                            Slider {
+                                Layout.fillWidth: true
+                                from: 0.2
+                                to: 1
+                                value: backend.brightness
+                                focusPolicy: Qt.NoFocus
+                                onMoved: backend.brightness = value
+                            }
+                            Label {
+                                text: qsTr("Gamma %1").arg(win.number(backend.gamma, 1))
+                                font.pixelSize: 12
+                            }
+                            Slider {
+                                Layout.fillWidth: true
+                                from: 1.6
+                                to: 2.8
+                                stepSize: 0.1
+                                value: backend.gamma
+                                focusPolicy: Qt.NoFocus
+                                onMoved: backend.gamma = value
+                            }
+                            Label {
+                                text: qsTr("Night light %1 K").arg(win.number(backend.temperature, 0))
+                                font.pixelSize: 12
+                            }
+                            Slider {
+                                Layout.fillWidth: true
+                                from: 6500
+                                to: 2500
+                                stepSize: 100
+                                value: backend.temperature
+                                focusPolicy: Qt.NoFocus
+                                onMoved: backend.temperature = value
+                            }
+                            Switch {
+                                Layout.fillWidth: true
+                                text: qsTr("Grayscale")
+                                checked: backend.grayscale
+                                focusPolicy: Qt.NoFocus
+                                onToggled: backend.grayscale = checked
+                            }
                         }
 
                         Label {
                             text: qsTr("Screens")
-                            visible: win.mode !== 2
+                            visible: win.mode === 0
                             Layout.topMargin: 12
                             font.bold: true
                             color: theme.accent
@@ -477,7 +501,7 @@ ApplicationWindow {
                                 required property var modelData
                                 objectName: "screenCheck" + index
                                 Layout.fillWidth: true
-                                visible: win.mode !== 2
+                                visible: win.mode === 0
                                 text: win.screenName(modelData)
                                 checked: modelData.enabled
                                 focusPolicy: Qt.NoFocus
@@ -718,6 +742,7 @@ ApplicationWindow {
                                 pictureWidth: backend.compareWidth * win.zoomNow / win.displayScale
                                 pictureHeight: backend.compareHeight * win.zoomNow / win.displayScale
                                 smoothPicture: win.zoomNow < 1
+                                loadSize: win.compareLoadSize
                                 displayScale: win.displayScale
                             }
                             Rectangle {
@@ -743,6 +768,7 @@ ApplicationWindow {
                                 pictureWidth: backend.compareWidth * win.zoomNow / win.displayScale
                                 pictureHeight: backend.compareHeight * win.zoomNow / win.displayScale
                                 smoothPicture: win.zoomNow < 1
+                                loadSize: win.compareLoadSize
                                 displayScale: win.displayScale
                             }
                         }
@@ -761,6 +787,7 @@ ApplicationWindow {
 
                                 Label {
                                     objectName: "detailFact"
+                                    visible: !nothingToGain.visible
                                     readonly property string name: win.screenName(win.targetScreen)
                                     text: backend.detail < 0.995
                                           ? qsTr("%1 gives the picture %2 of the reference's pixels").arg(name).arg(win.percent(backend.detail))
@@ -768,6 +795,15 @@ ApplicationWindow {
                                             ? qsTr("%1 gives the picture %2 more pixels than the reference").arg(name).arg(win.percent(backend.detail - 1))
                                             : qsTr("Both give the picture the same pixels")
                                     font.pixelSize: 12
+                                }
+                                Label {
+                                    id: nothingToGain
+                                    objectName: "nothingToGain"
+                                    visible: win.targetScreen !== null && win.targetScreen.magnification >= 0.999
+                                    text: qsTr("%1 already shows every pixel of the file, so the reference can't add detail. Try a sharper file or a smaller screen.")
+                                          .arg(win.screenName(win.targetScreen))
+                                    font.pixelSize: 12
+                                    color: theme.colors.yellow || theme.accent
                                 }
                                 Label {
                                     visible: backend.onlyReference > 0.005
@@ -821,8 +857,8 @@ ApplicationWindow {
         Rectangle {
             id: errorBar
             objectName: "errorBar"
-            x: win.rightToLeft ? 0 : 300
-            width: parent.width - 300
+            x: win.rightToLeft ? 0 : win.sidebarWidth
+            width: parent.width - win.sidebarWidth
             height: errorLabel.implicitHeight + 24
             visible: backend.errorKind !== ""
             color: theme.colors.red || "#c0392b"
@@ -885,7 +921,8 @@ ApplicationWindow {
                     { keys: "← →", action: qsTr("Select the previous or next screen") },
                     { keys: "Space", action: qsTr("Show the selected screen pixel for pixel, or go back") },
                     { keys: "C", action: qsTr("Compare the selected screen with the reference, or go back") },
-                    { keys: "D", action: qsTr("In Compare, show where the two differ") },
+                    { keys: "D", action: qsTr("In Compare, switch between the difference and the picture") },
+                    { keys: "H", action: qsTr("Hide or show the side panel") },
                     { keys: "+ −", action: qsTr("Bigger or smaller screens, or zoom") },
                     { keys: "1  0", action: qsTr("Zoom to 100%, or to fit the window") },
                     { keys: "F", action: qsTr("Fit, fill or stretch") },

@@ -37,6 +37,11 @@ constexpr int Threshold = 10;
 // The long side of the comparison at most, so an 8K reference stays fast.
 constexpr int MaxSide = 8192;
 
+// The difference shrunk to size, keeping in each block of pixels the
+// strongest change in it, so a one-pixel line still shows zoomed out where
+// averaging would fade it to gray.
+QImage shrinkDifference(const QImage &difference, QSize size);
+
 // The media as a screen shows it, mapped back onto a canvas of canvasSize
 // that covers the whole media.
 QImage onMedia(const QImage &media, QSize screenSize, FitMode mode, const Adjustments &adjust, QSize canvasSize);
