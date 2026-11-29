@@ -23,8 +23,9 @@ ApplicationWindow {
     readonly property color panel: theme.colors.lighter_background || Qt.darker(theme.background, theme.light ? 1.04 : 0.8)
 
     // 0 is the grid of every screen; 1 is the selected screen at its own
-    // pixels; 2 compares two screens side by side.
-    property int mode: 0
+    // pixels; 2 compares two screens side by side, which a file opens in.
+    property int mode: 2
+    Component.onCompleted: backend.comparing = mode === 2
     // The screens shown, in order, and which of them is selected.
     readonly property var shown: backend.screens.filter(s => s.enabled)
     property int selected: 0
@@ -691,7 +692,7 @@ ApplicationWindow {
                                     color: win.muted
                                 }
                                 Label {
-                                    text: qsTr("Esc to go back")
+                                    text: qsTr("Esc for every screen")
                                     color: win.muted
                                 }
                             }

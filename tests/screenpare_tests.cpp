@@ -767,6 +767,11 @@ private slots:
         QVERIFY(image.save(dir.filePath("frame.png")));
         backend.open(QUrl::fromLocalFile(dir.filePath("frame.png")));
         QTRY_VERIFY(backend.hasMedia());
+        // A file opens in Compare; Escape goes to every screen.
+        QTRY_VERIFY(item(window->contentItem(), "referencePane")->isVisible());
+        QVERIFY(backend.comparing());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY(!backend.comparing());
         QTRY_VERIFY(item(window->contentItem(), "tile0") && item(window->contentItem(), "tile0")->isVisible());
         QVERIFY(!empty->isVisible());
         QCOMPARE(item(window->contentItem(), "fileName")->property("text").toString(), QString("frame.png"));
