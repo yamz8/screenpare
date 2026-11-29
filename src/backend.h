@@ -9,6 +9,7 @@
 #include "compare.h"
 #include "render.h"
 #include "screens.h"
+#include "vision.h"
 
 class FilePicker;
 class RenderState;
@@ -61,6 +62,12 @@ class Backend : public QObject {
     Q_PROPERTY(double detailKept READ detailKept NOTIFY comparisonChanged)
     Q_PROPERTY(double onlyReference READ onlyReference NOTIFY comparisonChanged)
     Q_PROPERTY(double onlyTarget READ onlyTarget NOTIFY comparisonChanged)
+    // How the screen compared with looks next to the reference, to the eye,
+    // each from its own viewing distance: "kind" (same, softer or sharper),
+    // "ratio", "sameFrom" (cm, when softer), and for "reference" and "target"
+    // their "sharpness", "screen" and "media" in pixels per degree, "width"
+    // in degrees, "limit" (eye, screen or file) and "distance" in cm.
+    Q_PROPERTY(QVariantMap verdict READ verdict NOTIFY verdictChanged)
 
 public:
     explicit Backend(FilePicker *picker = nullptr, std::shared_ptr<RenderState> state = {},
@@ -116,6 +123,8 @@ public:
     Q_INVOKABLE void clearError();
     // The next or previous screen to compare with, past the reference.
     Q_INVOKABLE void stepTarget(int delta);
+    // How far a screen is looked at from, in cm; zero for what's usual.
+    Q_INVOKABLE void setDistance(const QString &id, double distance);
 
     bool comparing() const { return m_comparing; }
     void setComparing(bool on);
@@ -132,6 +141,7 @@ public:
     double detailKept() const { return m_comparison.kept; }
     double onlyReference() const { return m_comparison.onlyReference; }
     double onlyTarget() const { return m_comparison.onlyTarget; }
+    QVariantMap verdict() const;
 
 signals:
     void mediaChanged();
@@ -145,6 +155,7 @@ signals:
     void comparingChanged();
     void comparisonChanged();
     void compareBusyChanged();
+    void verdictChanged();
 
 private:
     void setBusy(bool busy);

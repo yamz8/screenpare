@@ -1,6 +1,7 @@
 #include "screens.h"
 
 #include <QtMath>
+#include <cmath>
 
 double ScreenPreset::ppi() const {
     const double pixels = qSqrt(double(width) * width + double(height) * height);
@@ -15,6 +16,32 @@ QSizeF ScreenPreset::physical() const {
 QSize ScreenPreset::logical() const {
     const double s = scale > 0 ? scale : 1;
     return {qRound(width / s), qRound(height / s)};
+}
+
+double ScreenPreset::viewingDistance() const {
+    return distance > 0 ? distance : Screens::typicalDistance(diagonal);
+}
+
+double Screens::typicalDistance(double diagonal) {
+    if (diagonal <= 0)
+        return 60;
+    if (diagonal <= 7)
+        return 30;
+    if (diagonal <= 12)
+        return 40;
+    if (diagonal <= 17)
+        return 50;
+    if (diagonal <= 25)
+        return 60;
+    if (diagonal <= 30)
+        return 65;
+    if (diagonal <= 33)
+        return 70;
+    if (diagonal <= 40)
+        return 75;
+    // A television: about 1.8 times its diagonal (4.5 cm an inch), so a 55″
+    // is watched from 250 cm, rounded to 10 cm.
+    return std::round(diagonal * 4.5 / 10) * 10;
 }
 
 QList<ScreenPreset> Screens::builtIn() {

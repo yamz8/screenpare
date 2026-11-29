@@ -88,6 +88,44 @@ ApplicationWindow {
                      .arg(number(s.diagonal, s.diagonal % 1 ? 1 : 0)).arg(number(s.ppi, 0))
                : qsTr("%1 × %2").arg(s.width).arg(s.height)
     }
+    // The verdict in words: how the screen compared with looks next to the
+    // reference, to the eye, each from its own distance.
+    function verdictText() {
+        const v = backend.verdict
+        if (!v.kind)
+            return qsTr("Comparing…")
+        const a = screenName(targetScreen), b = screenName(referenceScreen)
+        const cm = number(v.target.distance, 0)
+        if (v.kind === "same")
+            return qsTr("%1 looks as sharp as %2 from %3 cm").arg(a).arg(b).arg(cm)
+        if (v.kind === "sharper")
+            return qsTr("%1 looks sharper than %2 from %3 cm").arg(a).arg(b).arg(cm)
+        return qsTr("%1 looks %2 as sharp as %3 from %4 cm").arg(a).arg(percent(v.ratio)).arg(b).arg(cm)
+    }
+    // Why, in pixels per degree of view.
+    function verdictReason() {
+        const v = backend.verdict
+        if (!v.kind)
+            return ""
+        const a = screenName(targetScreen), b = screenName(referenceScreen)
+        const t = v.target, r = v.reference
+        if (v.kind === "same") {
+            if (t.limit === "eye" && r.limit === "eye")
+                return qsTr("Both are past what 20/20 eyes see, about 60 pixels per degree of view.")
+            if (t.limit === "file" || r.limit === "file")
+                return qsTr("The file has no more detail for %1 to show.").arg(t.sharpness > r.sharpness ? a : b)
+            return qsTr("Both give the eye about %1 pixels per degree of view.").arg(number(t.sharpness, 0))
+        }
+        if (v.kind === "softer") {
+            const reason = t.limit === "file"
+                ? qsTr("%1 blows the file up to %2 pixels per degree of view at %3 cm; %4 gives the eye %5.")
+                : qsTr("%1 gives %2 pixels per degree of view at %3 cm; %4 gives the eye %5.")
+            return reason.arg(a).arg(number(t.sharpness, 0)).arg(number(t.distance, 0)).arg(b).arg(number(r.sharpness, 0))
+                   + " " + qsTr("From %1 cm it looks as sharp.").arg(number(Math.ceil(v.sameFrom), 0))
+        }
+        return qsTr("%1 gives the eye %2 pixels per degree of view at %3 cm; %4 gives %5.")
+                   .arg(a).arg(number(t.sharpness, 0)).arg(number(t.distance, 0)).arg(b).arg(number(r.sharpness, 0))
+    }
     function compare() {
         // The screen picked in the grid is the one compared with.
         if (mode !== 2 && current && current.id !== backend.compareReference)
@@ -505,7 +543,7 @@ ApplicationWindow {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 48
+                            Layout.preferredHeight: 60
                             color: "transparent"
                             RowLayout {
                                 anchors.fill: parent
@@ -596,27 +634,36 @@ ApplicationWindow {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 48
+                            Layout.preferredHeight: 60
                             color: "transparent"
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.leftMargin: 20
                                 anchors.rightMargin: 20
                                 spacing: 16
-                                // The one number that answers "what do I lose
-                                // on that screen?"
-                                Label {
-                                    objectName: "keptLabel"
+                                // The answer to "would I see the difference?",
+                                // and why.
+                                ColumnLayout {
                                     Layout.fillWidth: true
-                                    readonly property string name: win.screenName(win.targetScreen)
-                                    text: backend.compareWidth <= 0 ? qsTr("Comparing…")
-                                          : backend.detailKept > 0.995 ? qsTr("%1 keeps all of the detail").arg(name)
-                                          : qsTr("%1 keeps %2 of the detail").arg(name).arg(win.percent(backend.detailKept))
-                                    font.bold: true
-                                    font.pixelSize: 16
-                                    color: backend.compareWidth > 0 && backend.detailKept < 0.6
-                                           ? (theme.colors.yellow || theme.accent) : theme.foreground
-                                    elide: Text.ElideRight
+                                    spacing: 2
+                                    Label {
+                                        objectName: "verdictLabel"
+                                        Layout.fillWidth: true
+                                        text: win.verdictText()
+                                        font.bold: true
+                                        font.pixelSize: 16
+                                        color: backend.verdict.kind === "softer" && backend.verdict.ratio < 0.8
+                                               ? (theme.colors.yellow || theme.accent) : theme.foreground
+                                        elide: Text.ElideRight
+                                    }
+                                    Label {
+                                        objectName: "verdictReason"
+                                        Layout.fillWidth: true
+                                        text: win.verdictReason()
+                                        color: win.muted
+                                        font.pixelSize: 12
+                                        elide: Text.ElideRight
+                                    }
                                 }
                                 BusyIndicator {
                                     Layout.preferredWidth: 28
@@ -650,7 +697,7 @@ ApplicationWindow {
                                 partner: targetPane
                                 caption: qsTr("Reference")
                                 title: win.screenName(win.referenceScreen)
-                                details: win.specs(win.referenceScreen)
+                                details: win.specs(win.referenceScreen) + " · " + qsTr("%1 cm away").arg(win.number(win.referenceScreen ? win.referenceScreen.distance : 0, 0))
                                 source: win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
                                         ? "image://compare/reference/%1".arg(backend.compareRevision) : ""
                                 pictureWidth: backend.compareWidth * win.zoomNow / win.displayScale
@@ -673,7 +720,7 @@ ApplicationWindow {
                                 partner: referencePane
                                 caption: win.showDifference ? qsTr("Difference") : qsTr("Picture")
                                 title: win.screenName(win.targetScreen)
-                                details: win.specs(win.targetScreen)
+                                details: win.specs(win.targetScreen) + " · " + qsTr("%1 cm away").arg(win.number(win.targetScreen ? win.targetScreen.distance : 0, 0))
                                 source: win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
                                         ? "image://compare/%1/%2".arg(win.showDifference ? "difference" : "target")
                                                                  .arg(backend.compareRevision)
@@ -698,30 +745,13 @@ ApplicationWindow {
                                 width: parent.width - 40
                                 spacing: 20
 
+                                // Up close, pixel for pixel: what the
+                                // difference shows.
                                 Label {
                                     objectName: "differsLabel"
-                                    text: qsTr("%1 of the picture looks different").arg(win.percent(backend.differs))
+                                    text: qsTr("Pixel for pixel, %1 of the picture looks different and %2 of its fine detail is kept")
+                                          .arg(win.percent(backend.differs)).arg(win.percent(backend.detailKept))
                                     font.pixelSize: 12
-                                }
-                                Label {
-                                    objectName: "detailFact"
-                                    visible: !nothingToGain.visible
-                                    readonly property string name: win.screenName(win.targetScreen)
-                                    text: backend.detail < 0.995
-                                          ? qsTr("%1 gives the picture %2 of the reference's pixels").arg(name).arg(win.percent(backend.detail))
-                                          : backend.detail > 1.005
-                                            ? qsTr("%1 gives the picture %2 more pixels than the reference").arg(name).arg(win.percent(backend.detail - 1))
-                                            : qsTr("Both give the picture the same pixels")
-                                    font.pixelSize: 12
-                                }
-                                Label {
-                                    id: nothingToGain
-                                    objectName: "nothingToGain"
-                                    visible: win.targetScreen !== null && win.targetScreen.magnification >= 0.999
-                                    text: qsTr("%1 already shows every pixel of the file, so the reference can't add detail. Try a sharper file or a smaller screen.")
-                                          .arg(win.screenName(win.targetScreen))
-                                    font.pixelSize: 12
-                                    color: theme.colors.yellow || theme.accent
                                 }
                                 Label {
                                     visible: backend.onlyReference > 0.005
@@ -865,6 +895,38 @@ ApplicationWindow {
                     checked: win.trueScale
                     focusPolicy: Qt.NoFocus
                     onToggled: win.trueScale = checked
+                }
+
+                // How far each compared screen is looked at from.
+                Label {
+                    visible: win.mode === 2
+                    Layout.topMargin: 12
+                    text: qsTr("Viewing distance")
+                    font.bold: true
+                    color: theme.accent
+                }
+                Repeater {
+                    model: win.mode === 2 ? [win.referenceScreen, win.targetScreen] : []
+                    delegate: ColumnLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Label {
+                            text: qsTr("%1, %2 cm").arg(win.screenName(modelData)).arg(win.number(modelData ? modelData.distance : 0, 0))
+                            font.pixelSize: 12
+                        }
+                        // On a log scale, so a phone's 30 cm and a
+                        // television's 250 both have room.
+                        Slider {
+                            objectName: "distance-" + (modelData ? modelData.id : "")
+                            Layout.fillWidth: true
+                            from: Math.log(20)
+                            to: Math.log(400)
+                            value: Math.log(modelData ? modelData.distance : 60)
+                            focusPolicy: Qt.NoFocus
+                            onMoved: backend.setDistance(modelData.id, Math.round(Math.exp(value) / 5) * 5)
+                        }
+                    }
                 }
 
                 RowLayout {

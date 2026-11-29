@@ -18,6 +18,7 @@
 
 #include "backend.h"
 #include "compare.h"
+#include "vision.h"
 #include "render.h"
 #include "screenprovider.h"
 #include "screens.h"
@@ -602,6 +603,58 @@ private slots:
         QCOMPARE(c.kept, 1.0);
     }
 
+    void visionWorksOutPixelsPerDegree() {
+        // A 32-inch 6K display, 216 ppi, 70 cm away.
+        QVERIFY(qAbs(Vision::pixelsPerDegree(216.0, 70) - 103.9) < 0.2);
+        QVERIFY(qAbs(Vision::distanceFor(216.0, Vision::pixelsPerDegree(216.0, 70)) - 70) < 1e-9);
+        QCOMPARE(Screens::typicalDistance(6.1), 30.0);
+        QCOMPARE(Screens::typicalDistance(13.9), 50.0);
+        QCOMPARE(Screens::typicalDistance(27), 65.0);
+        QCOMPARE(Screens::typicalDistance(55), 250.0);
+        QCOMPARE(Screens::typicalDistance(0), 60.0);
+        ScreenPreset near{"n", "Near", 1920, 1080, 24, 1};
+        QCOMPARE(near.viewingDistance(), 60.0);
+        near.distance = 120;
+        QCOMPARE(near.viewingDistance(), 120.0);
+    }
+
+    void visionJudgesWhatTheEyeCanTell() {
+        const QSize photo(6000, 4000);
+        const ScreenPreset sixK{"6k", "6K", 6016, 3384, 32, 2};
+        const ScreenPreset fourK{"4k", "4K", 3840, 2160, 27, 1.5};
+        const ScreenPreset fullHd{"hd", "HD", 1920, 1080, 24, 1};
+
+        // A 27-inch 4K screen at 65 cm is already past what the eye sees, as
+        // the 6K is: they look the same.
+        const Verdict same = Vision::judge(photo, sixK, fourK, FitMode::Fit);
+        QCOMPARE(same.kind, Verdict::Same);
+        QCOMPARE(same.target.limit, Sight::ByEye);
+        QCOMPARE(same.reference.sharpness, Vision::Eye);
+
+        // A 24-inch 1080p screen at 60 cm gives under 40 pixels per degree:
+        // softer, until it's looked at from about 90 cm.
+        const Verdict softer = Vision::judge(photo, sixK, fullHd, FitMode::Fit);
+        QCOMPARE(softer.kind, Verdict::Softer);
+        QCOMPARE(softer.target.limit, Sight::ByScreen);
+        QVERIFY2(qAbs(softer.ratio - 0.63) < 0.02, qPrintable(QString::number(softer.ratio)));
+        QVERIFY2(qAbs(softer.sameFrom - 90) < 2, qPrintable(QString::number(softer.sameFrom)));
+        ScreenPreset farther = fullHd;
+        farther.distance = softer.sameFrom;
+        QCOMPARE(Vision::judge(photo, sixK, farther, FitMode::Fit).kind, Verdict::Same);
+
+        // The other way round, the 6K looks sharper.
+        QCOMPARE(Vision::judge(photo, fullHd, sixK, FitMode::Fit).kind, Verdict::Sharper);
+
+        // A 720p file blown up on both: the file, not the screens, holds them
+        // back, so the 6K's pixels don't help, and the 4K, whose picture
+        // takes less of the view, looks sharper.
+        const Verdict small = Vision::judge(QSize(1280, 720), sixK, fourK, FitMode::Fit);
+        QCOMPARE(small.reference.limit, Sight::ByFile);
+        QCOMPARE(small.target.limit, Sight::ByFile);
+        QCOMPARE(small.kind, Verdict::Sharper);
+        QVERIFY(qAbs(small.reference.sharpness - small.reference.media) < 1e-9);
+    }
+
     void backendComparesWhileAsked() {
         QTemporaryDir dir;
         QImage image(640, 360, QImage::Format_RGB32);
@@ -635,6 +688,25 @@ private slots:
         backend.setCompareReference("desktop-4k");
         QCOMPARE(backend.compareReference(), QString("desktop-4k"));
         QCOMPARE(backend.compareTarget(), QString("6k"));
+
+        // The verdict follows the screens and their distances: with a file
+        // sharper than it, a 1080p monitor at 60 cm looks softer than the 6K,
+        // and the same from far enough away.
+        QImage big(3000, 2000, QImage::Format_RGB32);
+        big.fill(Qt::darkCyan);
+        QVERIFY(big.save(dir.filePath("big.png")));
+        Backend viewer;
+        viewer.open(QUrl::fromLocalFile(dir.filePath("big.png")));
+        QTRY_VERIFY(viewer.hasMedia());
+        viewer.setCompareTarget("desktop-fhd");
+        QCOMPARE(viewer.verdict()["kind"].toString(), QString("softer"));
+        QCOMPARE(viewer.verdict()["target"].toMap()["distance"].toDouble(), 60.0);
+        QSignalSpy verdict(&viewer, &Backend::verdictChanged);
+        viewer.setDistance("desktop-fhd", viewer.verdict()["sameFrom"].toDouble() + 1);
+        QVERIFY(verdict.count() > 0);
+        QCOMPARE(viewer.verdict()["kind"].toString(), QString("same"));
+        viewer.setDistance("desktop-fhd", 0);
+        QCOMPARE(viewer.verdict()["target"].toMap()["distance"].toDouble(), 60.0);
 
         // This screen, once known, is what's compared with by default.
         Backend fresh;
@@ -916,8 +988,12 @@ private slots:
         // It opens on the difference; D shows the picture.
         QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/difference/"));
         QTRY_COMPARE(item(targetPane, "picture")->property("status").toInt(), 1);
-        QVERIFY(item(window->contentItem(), "differsLabel")->property("text").toString().endsWith("looks different"));
-        QVERIFY(item(window->contentItem(), "keptLabel")->property("text").toString().startsWith("Tablet keeps"));
+        QVERIFY(item(window->contentItem(), "differsLabel")->property("text").toString().startsWith("Pixel for pixel, "));
+        // The verdict says how the tablet looks next to the 6K, from 40 cm,
+        // and why.
+        const QString verdictText = item(window->contentItem(), "verdictLabel")->property("text").toString();
+        QVERIFY2(verdictText.startsWith("Tablet looks ") && verdictText.endsWith(" from 40 cm"), qPrintable(verdictText));
+        QVERIFY(!item(window->contentItem(), "verdictReason")->property("text").toString().isEmpty());
         QTest::keyClick(window, Qt::Key_Right);
         QCOMPARE(backend.compareTarget(), QString("laptop-fhd"));
         QTRY_COMPARE(item(targetPane, "paneTitle")->property("text").toString(), QString("Laptop"));

@@ -31,6 +31,11 @@ Backend::Backend(FilePicker *picker, std::shared_ptr<RenderState> state, QObject
         connect(m_picker, &FilePicker::openSelected, this, &Backend::open);
         connect(m_picker, &FilePicker::failed, this, [this](const QString &message) { fail("picker", message); });
     }
+    // The verdict is quick to work out, and follows the file, the screens,
+    // the fit and which two are compared.
+    for (auto signal : {&Backend::mediaChanged, &Backend::screensChanged, &Backend::settingsChanged,
+                        &Backend::comparisonChanged})
+        connect(this, signal, this, &Backend::verdictChanged);
 }
 
 Backend::~Backend() = default;
@@ -120,12 +125,49 @@ QVariantList Backend::screens() const {
             {"physicalWidth", physical.width()},
             {"physicalHeight", physical.height()},
             {"enabled", s.enabled},
+            {"distance", s.viewingDistance()},
+            {"pixelsPerDegree", Vision::pixelsPerDegree(s.ppi(), s.viewingDistance())},
             {"magnification", Render::magnification(media, s.pixels(), m_mode)},
             {"bars", Render::bars(media, s.pixels())},
             {"cropped", Render::cropped(media, s.pixels())},
         };
     }
     return list;
+}
+
+void Backend::setDistance(const QString &id, double distance) {
+    const int i = screenIndex(id);
+    if (i < 0)
+        return;
+    distance = distance > 0 ? std::clamp(distance, 10.0, 1000.0) : 0;
+    if (qFuzzyCompare(1 + m_screens[i].distance, 1 + distance))
+        return;
+    m_screens[i].distance = distance;
+    emit screensChanged();
+}
+
+QVariantMap Backend::verdict() const {
+    const int reference = screenIndex(compareReference()), target = screenIndex(compareTarget());
+    if (m_media.isNull() || reference < 0 || target < 0)
+        return {};
+    const Verdict v = Vision::judge(m_media.size(), m_screens[reference], m_screens[target], m_mode);
+    auto sight = [](const Sight &s, const ScreenPreset &screen) {
+        return QVariantMap{
+            {"sharpness", s.sharpness},
+            {"screen", s.screen},
+            {"media", s.media},
+            {"width", s.width},
+            {"limit", s.limit == Sight::ByEye ? "eye" : s.limit == Sight::ByFile ? "file" : "screen"},
+            {"distance", screen.viewingDistance()},
+        };
+    };
+    return {
+        {"kind", v.kind == Verdict::Same ? "same" : v.kind == Verdict::Softer ? "softer" : "sharper"},
+        {"ratio", v.ratio},
+        {"sameFrom", v.sameFrom},
+        {"reference", sight(v.reference, m_screens[reference])},
+        {"target", sight(v.target, m_screens[target])},
+    };
 }
 
 void Backend::setScreenEnabled(int index, bool enabled) {
