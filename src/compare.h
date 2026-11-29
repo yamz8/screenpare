@@ -14,9 +14,9 @@ struct Comparison {
     // screen doesn't show the media.
     QImage reference;
     QImage target;
-    // Where the two differ: the reference dimmed to gray, with every pixel
-    // that changed painted from yellow (a little) to red (a lot), and what
-    // only one of them shows in magenta.
+    // Where the two differ: the reference dimmed to gray, with every patch
+    // that looks different painted from yellow (a little) to red (a lot), and
+    // what only one of them shows in magenta.
     QImage difference;
     // The share of the picture that differs, 0 to 1.
     double differs = 0;
@@ -35,15 +35,24 @@ struct Comparison {
 
 namespace Compare {
 
-// A pixel differs when a channel changed by more than this, out of 255:
-// about the smallest step anyone sees on a good screen.
+// A patch of pixels differs when its average color moved by more than this
+// in a channel, out of 255: about the smallest step anyone sees on a good
+// screen.
 constexpr int Threshold = 10;
+// Or when its structure (SSIM: light, contrast and shape together) fell
+// below 1 by more than this. On a night photo, 0.1 still caught grain;
+// 0.15 leaves it and keeps the stars, star trails and ridges a screen loses.
+constexpr double Dissimilar = 0.15;
+// The difference is judged per Block of pixels, from it and the eight
+// blocks around it.
+constexpr int Block = 4;
 // The long side of the comparison at most, so an 8K reference stays fast.
 constexpr int MaxSide = 8192;
 
-// The difference shrunk to size, keeping in each block of pixels the
-// strongest change in it, so a one-pixel line still shows zoomed out where
-// averaging would fade it to gray.
+// The difference shrunk to size: each block of pixels takes the color of its
+// changes as strongly as the share of it they cover, so a block with one
+// changed pixel doesn't look as changed as a wholly changed one, though a
+// thin line still shows.
 QImage shrinkDifference(const QImage &difference, QSize size);
 
 // The fine detail in a picture: how much each pixel stands out from its four
@@ -52,7 +61,9 @@ double fineDetail(const QImage &picture, const QImage &mask);
 
 // The media as a screen shows it, mapped back onto a canvas of canvasSize
 // that covers the whole media.
-QImage onMedia(const QImage &media, QSize screenSize, FitMode mode, const Adjustments &adjust, QSize canvasSize);
+// Enlarged, the screen's pixels stay hard-edged squares unless smooth.
+QImage onMedia(const QImage &media, QSize screenSize, FitMode mode, const Adjustments &adjust, QSize canvasSize,
+               bool smooth);
 
 // The reference is shown as the file was made; the adjustments are what the
 // other screen does to it.

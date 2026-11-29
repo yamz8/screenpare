@@ -462,10 +462,49 @@ private slots:
         QCOMPARE(blurred.detail, 0.0625);
         QVERIFY2(blurred.kept < 0.1, qPrintable(QString::number(blurred.kept)));
         QCOMPARE(blurred.onlyReference, 0.0);
-        // The difference paints the changed pixels, not the gray of unchanged ones.
+        // The difference paints the changed pixels red, not the gray of
+        // unchanged ones.
         const QRgb hot = blurred.difference.pixel(1920, 1080);
-        QCOMPARE(qRed(hot), 255);
-        QVERIFY(qBlue(hot) < 60);
+        QVERIFY2(qRed(hot) > qGreen(hot) + 60 && qBlue(hot) < 60, qPrintable(QColor(hot).name()));
+    }
+
+    void compareDoesNotCountFaintGrainAsAnEdge() {
+        // A flat gray file with grain nearly as strong as a night sky photo's
+        // (contrast about 7 out of 255): a screen with a quarter of the
+        // pixels smooths it away, which isn't a lost edge. Judged pixel by
+        // pixel, a tenth of it differed.
+        QImage grain(3840, 2160, QImage::Format_RGB32);
+        quint32 seed = 1;
+        for (int y = 0; y < grain.height(); ++y) {
+            auto *line = reinterpret_cast<QRgb *>(grain.scanLine(y));
+            for (int x = 0; x < grain.width(); ++x) {
+                seed = seed * 1664525 + 1013904223;
+                const int v = 128 + int(seed >> 24) % 25 - 12;
+                line[x] = qRgb(v, v, v);
+            }
+        }
+        const ScreenPreset reference{"ref", "Reference", 3840, 2160, 27, 1};
+        const ScreenPreset half{"half", "Half", 1920, 1080, 24, 1};
+        const Comparison c = Compare::run(grain, reference, half, FitMode::Fit, Adjustments());
+        QVERIFY2(c.differs < 0.05, qPrintable(QString::number(c.differs)));
+    }
+
+    void compareShowsTheOtherScreensPixelsAsSquares() {
+        // A hard edge down the middle of a file as big as the small screen:
+        // blown up four times to the reference, its pixels stay squares, so
+        // the edge stays hard rather than smearing to gray.
+        QImage edge(960, 540, QImage::Format_RGB32);
+        edge.fill(Qt::black);
+        for (int y = 0; y < edge.height(); ++y)
+            for (int x = 480; x < edge.width(); ++x)
+                edge.setPixel(x, y, qRgb(255, 255, 255));
+        const ScreenPreset reference{"ref", "Reference", 3840, 2160, 27, 1};
+        const ScreenPreset small{"small", "Small", 960, 540, 10, 1};
+        const Comparison c = Compare::run(edge, reference, small, FitMode::Fit, Adjustments());
+        QCOMPARE(qRed(c.target.pixel(1918, 1080)), 0);
+        QCOMPARE(qRed(c.target.pixel(1921, 1080)), 255);
+        // It loses nothing next to a 4K screen showing the same small file.
+        QVERIFY2(c.differs < 0.02, qPrintable(QString::number(c.differs)));
     }
 
     void shrinkingKeepsAThinLineOfDifference() {
@@ -473,9 +512,18 @@ private slots:
         difference.fill(qRgb(40, 40, 40));
         for (int y = 0; y < 400; ++y)
             difference.setPixel(201, y, qRgb(255, 40, 20));
+        // A block wholly changed.
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x)
+                difference.setPixel(x, 392 + y, qRgb(255, 40, 20));
         const QImage small = Compare::shrinkDifference(difference, QSize(50, 50));
         QCOMPARE(small.size(), QSize(50, 50));
-        QCOMPARE(small.pixel(25, 10), qRgb(255, 40, 20));
+        // One changed pixel in eight still shows clearly...
+        const QRgb line = small.pixel(25, 10);
+        QVERIFY2(qRed(line) > 110 && qRed(line) > qGreen(line) + 40, qPrintable(QColor(line).name()));
+        // ...but weaker than a block that's all changed.
+        QCOMPARE(small.pixel(0, 49), qRgb(255, 40, 20));
+        QVERIFY(qRed(line) < 255);
         QCOMPARE(small.pixel(5, 10), qRgb(40, 40, 40));
     }
 

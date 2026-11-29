@@ -2,16 +2,27 @@
 
 #include <QPainter>
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <vector>
 
-QImage Compare::onMedia(const QImage &media, QSize screenSize, FitMode mode, const Adjustments &adjust,
-                        QSize canvas) {
-    QImage out(canvas, QImage::Format_ARGB32_Premultiplied);
-    out.fill(Qt::transparent);
+namespace {
+
+// The media as a screen shows it, mapped back onto a canvas that covers the
+// whole media, once for each entry of smooth: enlarged, the screen's pixels
+// stay hard-edged squares unless smooth; shrunk, they're always averaged, or
+// they'd shimmer. The screen is rendered once, however many are asked for.
+QList<QImage> mapped(const QImage &media, QSize screenSize, FitMode mode, const Adjustments &adjust, QSize canvas,
+                     const QList<bool> &smooth) {
+    QList<QImage> outs;
+    for (qsizetype i = 0; i < smooth.size(); ++i) {
+        outs.append(QImage(canvas, QImage::Format_ARGB32_Premultiplied));
+        outs.last().fill(Qt::transparent);
+    }
     const QRectF placed = Render::placement(media.size(), screenSize, mode);
     const QRectF visible = placed.intersected(QRectF(QPointF(0, 0), QSizeF(screenSize)));
     if (visible.isEmpty() || canvas.isEmpty())
-        return out;
+        return outs;
 
     // Only the part of the screen the media lands on is rendered, so a phone
     // turned against a wide video doesn't render all of its bars.
@@ -26,29 +37,31 @@ QImage Compare::onMedia(const QImage &media, QSize screenSize, FitMode mode, con
     Render::adjust(&shown, adjust);
 
     // Back onto the media: the screen's pixels stretched to cover what they
-    // showed of it, as that screen's own scaler would blow them up.
+    // showed of it.
     const double sx = canvas.width() / placed.width(), sy = canvas.height() / placed.height();
     const QRectF target((area.x() - placed.x()) * sx, (area.y() - placed.y()) * sy, area.width() * sx,
                         area.height() * sy);
-    QPainter painter(&out);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.drawImage(target, shown);
-    return out;
+    for (qsizetype i = 0; i < smooth.size(); ++i) {
+        QPainter painter(&outs[i]);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, smooth[i] || sx < 1 || sy < 1);
+        painter.drawImage(target, shown);
+    }
+    return outs;
+}
+
+} // namespace
+
+QImage Compare::onMedia(const QImage &media, QSize screenSize, FitMode mode, const Adjustments &adjust,
+                        QSize canvas, bool smooth) {
+    return mapped(media, screenSize, mode, adjust, canvas, {smooth}).first();
 }
 
 QImage Compare::shrinkDifference(const QImage &difference, QSize size) {
     size = size.boundedTo(difference.size()).expandedTo(QSize(1, 1));
     if (difference.isNull() || size == difference.size())
         return difference;
-    // How much a difference pixel says: gray is unchanged, red outranks
-    // yellow, and what only one screen shows outranks both.
-    auto rank = [](QRgb p) {
-        if (qRed(p) == qGreen(p) && qGreen(p) == qBlue(p))
-            return -1;
-        if (qBlue(p) > 150)
-            return 1000;
-        return 255 - qGreen(p);
-    };
+    // Gray is unchanged; anything with color is a change.
+    auto changed = [](QRgb p) { return !(qRed(p) == qGreen(p) && qGreen(p) == qBlue(p)); };
     QImage out(size, QImage::Format_RGB32);
     for (int oy = 0; oy < size.height(); ++oy) {
         const int y0 = int(qint64(oy) * difference.height() / size.height());
@@ -57,26 +70,30 @@ QImage Compare::shrinkDifference(const QImage &difference, QSize size) {
         for (int ox = 0; ox < size.width(); ++ox) {
             const int x0 = int(qint64(ox) * difference.width() / size.width());
             const int x1 = std::max(x0 + 1, int(qint64(ox + 1) * difference.width() / size.width()));
-            QRgb best = 0;
-            int bestRank = -1;
-            qint64 gray = 0, count = 0;
+            qint64 gray = 0, still = 0, r = 0, g = 0, b = 0, hot = 0;
             for (int y = y0; y < y1; ++y) {
                 const auto *src = reinterpret_cast<const QRgb *>(difference.constScanLine(y));
                 for (int x = x0; x < x1; ++x) {
-                    const int r = rank(src[x]);
-                    if (r > bestRank) {
-                        bestRank = r;
-                        best = src[x];
+                    if (changed(src[x])) {
+                        r += qRed(src[x]), g += qGreen(src[x]), b += qBlue(src[x]);
+                        ++hot;
+                    } else {
+                        gray += qRed(src[x]);
+                        ++still;
                     }
-                    gray += qRed(src[x]);
-                    ++count;
                 }
             }
-            if (bestRank < 0) {
-                const int g = int(gray / std::max<qint64>(1, count));
-                best = qRgb(g, g, g);
+            const int base = still > 0 ? int(gray / still) : 0;
+            if (hot == 0) {
+                line[ox] = qRgb(base, base, base);
+                continue;
             }
-            line[ox] = best;
+            // The changes' average color, as strong as the share of the block
+            // they cover, though a thin line still shows: the square root
+            // lifts one changed pixel in eight to over a third.
+            const double share = std::sqrt(double(hot) / (hot + still));
+            auto mix = [&](qint64 sum) { return int(base + (sum / hot - base) * share); };
+            line[ox] = qRgb(mix(r), mix(g), mix(b));
         }
     }
     return out;
@@ -117,12 +134,19 @@ Comparison Compare::run(const QImage &media, const ScreenPreset &reference, cons
         size.scale(MaxSide, MaxSide, Qt::KeepAspectRatio);
     const QSize canvas = size.toSize().expandedTo(QSize(1, 1));
 
-    c.reference = onMedia(media, reference.pixels(), mode, Adjustments(), canvas);
-    c.target = onMedia(media, target.pixels(), mode, adjust, canvas);
+    c.reference = onMedia(media, reference.pixels(), mode, Adjustments(), canvas, true);
+    // What's looked at is the other screen's pixels as they are, each a
+    // hard-edged square. What's measured is what they hold, so they're
+    // smoothed back the way the reference smooths a smaller file: otherwise
+    // the squares' own edges would count as detail and as difference.
+    const QList<QImage> both = mapped(media, target.pixels(), mode, adjust, canvas, {false, true});
+    c.target = both[0];
+    const QImage &measured = both[1];
 
     // Detail kept is about pixels alone, so it's measured with the other
     // screen's settings neutral: a dim screen still has its pixels.
-    const QImage sharpness = adjust.neutral() ? c.target : onMedia(media, target.pixels(), mode, Adjustments(), canvas);
+    const QImage sharpness =
+        adjust.neutral() ? measured : onMedia(media, target.pixels(), mode, Adjustments(), canvas, true);
     const double referenceDetail = fineDetail(c.reference, sharpness);
     c.kept = referenceDetail > 0 ? std::clamp(fineDetail(sharpness, c.reference) / referenceDetail, 0.0, 1.0) : 1;
 
@@ -130,13 +154,85 @@ Comparison Compare::run(const QImage &media, const ScreenPreset &reference, cons
     const QRectF t = Render::placement(media.size(), target.pixels(), mode);
     c.detail = (t.width() * t.height()) / (r.width() * r.height());
 
+    // How different each Block of pixels looks, judged from it and the
+    // blocks around it: -1 when it doesn't, else 0 (just) to 1 (wholly).
+    // Each block's sums are taken once, and a window adds up three rows of
+    // three, so every pixel is read once however wide the window.
+    const int W = canvas.width(), H = canvas.height();
+    const int blocksX = (W + Block - 1) / Block, blocksY = (H + Block - 1) / Block;
+    std::vector<float> heat(size_t(blocksX) * blocksY, -1);
+    auto light = [](QRgb p) { return 0.2126f * qRed(p) + 0.7152f * qGreen(p) + 0.0722f * qBlue(p); };
+    // SSIM's constants, for 8-bit light. C1 is the usual (0.01 * 255)²; C2 is
+    // (0.08 * 255)², not the usual 0.03: with 0.03, a photo's grain smoothed
+    // away (contrast 9 out of 255 down to 3) counted as more change than a
+    // mountain ridge's real edges going soft (20 down to 12). Contrast this
+    // faint weighs less, so grain reads as a little different, not wholly.
+    constexpr double C1 = 6.5025, C2 = 416.16;
+    // Light and its squares, and color, over the pixels both screens show.
+    struct Sums {
+        float n = 0, a = 0, b = 0, aa = 0, bb = 0, ab = 0, ra = 0, ga = 0, ba = 0, rb = 0, gb = 0, bb2 = 0;
+        void add(const Sums &o) {
+            n += o.n, a += o.a, b += o.b, aa += o.aa, bb += o.bb, ab += o.ab;
+            ra += o.ra, ga += o.ga, ba += o.ba, rb += o.rb, gb += o.gb, bb2 += o.bb2;
+        }
+    };
+    auto blockRow = [&](int by, std::vector<Sums> &row) {
+        std::fill(row.begin(), row.end(), Sums());
+        if (by < 0 || by >= blocksY)
+            return;
+        for (int y = by * Block; y < std::min(H, by * Block + Block); ++y) {
+            const auto *a = reinterpret_cast<const QRgb *>(c.reference.constScanLine(y));
+            const auto *b = reinterpret_cast<const QRgb *>(measured.constScanLine(y));
+            for (int x = 0; x < W; ++x) {
+                if (qAlpha(a[x]) <= 127 || qAlpha(b[x]) <= 127)
+                    continue;
+                Sums &s = row[x / Block];
+                const float la = light(a[x]), lb = light(b[x]);
+                s.n += 1, s.a += la, s.b += lb, s.aa += la * la, s.bb += lb * lb, s.ab += la * lb;
+                s.ra += qRed(a[x]), s.ga += qGreen(a[x]), s.ba += qBlue(a[x]);
+                s.rb += qRed(b[x]), s.gb += qGreen(b[x]), s.bb2 += qBlue(b[x]);
+            }
+        }
+    };
+    std::vector<Sums> above(blocksX), here(blocksX), below(blocksX);
+    blockRow(0, here);
+    for (int by = 0; by < blocksY; ++by) {
+        blockRow(by + 1, below);
+        for (int bx = 0; bx < blocksX; ++bx) {
+            if (here[bx].n < 1)
+                continue;
+            Sums w;
+            for (const auto *row : {&above, &here, &below})
+                for (int i = std::max(0, bx - 1); i <= std::min(blocksX - 1, bx + 1); ++i)
+                    w.add((*row)[i]);
+            const double n = w.n, ma = w.a / n, mb = w.b / n;
+            const double va = std::max(0.0, w.aa / n - ma * ma), vb = std::max(0.0, w.bb / n - mb * mb);
+            const double cov = w.ab / n - ma * mb;
+            const double ssim = ((2 * ma * mb + C1) * (2 * cov + C2)) / ((ma * ma + mb * mb + C1) * (va + vb + C2));
+            // Structure, and color too: grayscale or a night light keeps every
+            // edge but changes every pixel. Averaged, so grain doesn't count.
+            const Sums &o = here[bx];
+            const double color =
+                std::max({std::abs(o.ra - o.rb), std::abs(o.ga - o.gb), std::abs(o.ba - o.bb2)}) / o.n;
+            const double lost = 1 - ssim;
+            if (lost <= Dissimilar && color <= Threshold)
+                continue;
+            heat[size_t(by) * blocksX + bx] =
+                float(std::max(std::clamp((lost - Dissimilar) / (0.5 - Dissimilar), 0.0, 1.0),
+                               std::clamp((color - Threshold) / 80.0, 0.0, 1.0)));
+        }
+        std::swap(above, here);
+        std::swap(here, below);
+    }
+
     c.difference = QImage(canvas, QImage::Format_RGB32);
     qint64 shown = 0, differs = 0, onlyReference = 0, onlyTarget = 0, onReference = 0, onTarget = 0;
-    for (int y = 0; y < canvas.height(); ++y) {
+    for (int y = 0; y < H; ++y) {
         const auto *a = reinterpret_cast<const QRgb *>(c.reference.constScanLine(y));
-        const auto *b = reinterpret_cast<const QRgb *>(c.target.constScanLine(y));
+        const auto *b = reinterpret_cast<const QRgb *>(measured.constScanLine(y));
+        const float *row = heat.data() + size_t(y / Block) * blocksX;
         auto *out = reinterpret_cast<QRgb *>(c.difference.scanLine(y));
-        for (int x = 0; x < canvas.width(); ++x) {
+        for (int x = 0; x < W; ++x) {
             const bool inA = qAlpha(a[x]) > 127, inB = qAlpha(b[x]) > 127;
             onReference += inA;
             onTarget += inB;
@@ -151,18 +247,17 @@ Comparison Compare::run(const QImage &media, const ScreenPreset &reference, cons
                 out[x] = qRgb(230, 40, 220);
                 continue;
             }
-            // Premultiplied edges aside, both are opaque here.
-            const int d = std::max({std::abs(qRed(a[x]) - qRed(b[x])), std::abs(qGreen(a[x]) - qGreen(b[x])),
-                                    std::abs(qBlue(a[x]) - qBlue(b[x]))});
-            if (d <= Threshold) {
-                const int gray = qGray(a[x]) * 35 / 100;
-                out[x] = qRgb(gray, gray, gray);
+            const int gray = qGray(a[x]);
+            const float h = row[x / Block];
+            if (h < 0) {
+                out[x] = qRgb(gray * 35 / 100, gray * 35 / 100, gray * 35 / 100);
                 continue;
             }
             ++differs;
-            // Yellow for a small change, red for a large one.
-            const double heat = std::clamp((d - Threshold) / 80.0, 0.0, 1.0);
-            out[x] = qRgb(255, int(220 - 180 * heat), int(40 - 20 * heat));
+            // Yellow for a small change, red for a large one, shaded by the
+            // picture underneath so its shapes still read.
+            const double shade = 0.7 + 0.3 * gray / 255.0;
+            out[x] = qRgb(int(255 * shade), int((220 - 180 * h) * shade), int((40 - 20 * h) * shade));
         }
     }
     c.differs = shown > 0 ? double(differs) / shown : 0;
