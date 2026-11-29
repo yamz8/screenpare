@@ -98,8 +98,11 @@ Item {
                 cache: false
                 smooth: pane.smoothPicture
                 mipmap: pane.smoothPicture
-                sourceSize: pane.loadSize
-                source: pane.source
+                // The size to load at is in the address, never in sourceSize:
+                // changing sourceSize while a picture loads stalls Qt's loader
+                // for good, and the pane stays black.
+                source: pane.source === "" ? ""
+                        : "%1/%2x%3".arg(pane.source).arg(pane.loadSize.width).arg(pane.loadSize.height)
             }
         }
     }

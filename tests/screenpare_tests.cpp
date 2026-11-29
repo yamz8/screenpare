@@ -477,6 +477,43 @@ private slots:
         QCOMPARE(small.pixel(5, 10), qRgb(40, 40, 40));
     }
 
+    void compareIsQuickAt6K() {
+        // A full 6K photo against a laptop: the comparison runs on every
+        // setting change, so it has to be quick, not seconds.
+        QImage photo(6016, 3384, QImage::Format_RGB32);
+        for (int y = 0; y < photo.height(); ++y) {
+            auto *line = reinterpret_cast<QRgb *>(photo.scanLine(y));
+            for (int x = 0; x < photo.width(); ++x)
+                line[x] = qRgb((x * 7 + y) & 255, (x ^ y) & 255, (y * 3) & 255);
+        }
+        const ScreenPreset sixK{"6k", "6K", 6016, 3384, 32, 2};
+        const ScreenPreset laptop{"laptop", "Laptop", 1920, 1200, 14, 1.25};
+        QElapsedTimer timer;
+        timer.start();
+        const Comparison c = Compare::run(photo, sixK, laptop, FitMode::Fit, Adjustments());
+        const qint64 ms = timer.elapsed();
+        qInfo() << "6K comparison took" << ms << "ms";
+        QVERIFY(c.differs > 0.05);
+        QVERIFY2(ms < 2500, qPrintable(QString::number(ms)));
+    }
+
+    void compareProviderShrinksToTheSizeInItsAddress() {
+        auto state = std::make_shared<RenderState>();
+        QImage flat(800, 450, QImage::Format_RGB32);
+        flat.fill(Qt::gray);
+        state->setComparison(Compare::run(flat, {"a", "A", 1600, 900, 24, 1}, {"b", "B", 400, 225, 5, 1},
+                                          FitMode::Fit, Adjustments()));
+        CompareProvider provider(state);
+        QSize size;
+        QVERIFY(!provider.requestImage("reference/1/0x0", &size, QSize()).isNull());
+        QCOMPARE(size, QSize(1600, 900));
+        provider.requestImage("difference/1/400x225", &size, QSize());
+        QCOMPARE(size, QSize(400, 225));
+        provider.requestImage("target/1", &size, QSize());
+        QCOMPARE(size, QSize(1600, 900));
+        QVERIFY(provider.requestImage("nonsense/1", &size, QSize()).isNull());
+    }
+
     void compareFindsWhatACropCutsOff() {
         QImage flat(1600, 900, QImage::Format_RGB32);
         flat.fill(qRgb(40, 120, 200));

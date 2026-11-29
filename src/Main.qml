@@ -51,18 +51,24 @@ ApplicationWindow {
     // the zoom below 100%, so zoomed out it's shrunk once, carefully, rather
     // than by the graphics card, and reloads only at each halving.
     readonly property size compareLoadSize: {
-        const halvings = zoomNow >= 1 ? 0 : Math.floor(Math.log(1 / zoomNow) / Math.LN2)
-        if (halvings <= 0 || backend.compareWidth <= 0)
+        const halvings = zoomNow >= 1 || !(zoomNow > 0) ? 0 : Math.floor(Math.log(1 / zoomNow) / Math.LN2)
+        if (!(halvings > 0) || backend.compareWidth <= 0)
             return Qt.size(0, 0)
         const f = Math.pow(2, halvings)
         return Qt.size(Math.ceil(backend.compareWidth / f), Math.ceil(backend.compareHeight / f))
     }
     // Compare opens fitted to the window, and stays fitted until zoomed.
     property bool compareFitted: true
-    readonly property real compareFitZoom: backend.compareWidth > 0
+    // Until the panes are laid out they have no room, which would make the
+    // fit nonsense (negative), so it waits at 100% for them.
+    readonly property real compareFitZoom: backend.compareWidth > 0 && referencePane.view.width > 32
+                                           && referencePane.view.height > 32
         ? Math.min((referencePane.view.width - 16) / backend.compareWidth,
                    (referencePane.view.height - 16) / backend.compareHeight) * displayScale
         : 1
+    // Compare asks for its pictures once its panes have their size, so the
+    // first picture is already the right one.
+    readonly property bool compareLaidOut: referencePane.view.width > 32 && referencePane.view.height > 32
     // The zoom in effect: in the pixel view, or in Compare.
     readonly property real zoomNow: mode === 2 && compareFitted ? compareFitZoom : zoom
     readonly property var activeView: mode === 2 ? referencePane.view : detailView
@@ -737,7 +743,7 @@ ApplicationWindow {
                                 caption: qsTr("Reference, as the file was made")
                                 title: win.screenName(win.referenceScreen)
                                 details: win.specs(win.referenceScreen)
-                                source: win.mode === 2 && backend.compareWidth > 0
+                                source: win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
                                         ? "image://compare/reference/%1".arg(backend.compareRevision) : ""
                                 pictureWidth: backend.compareWidth * win.zoomNow / win.displayScale
                                 pictureHeight: backend.compareHeight * win.zoomNow / win.displayScale
@@ -761,7 +767,7 @@ ApplicationWindow {
                                                             : qsTr("Compared with, scaled to the reference")
                                 title: win.screenName(win.targetScreen)
                                 details: win.specs(win.targetScreen)
-                                source: win.mode === 2 && backend.compareWidth > 0
+                                source: win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
                                         ? "image://compare/%1/%2".arg(win.showDifference ? "difference" : "target")
                                                                  .arg(backend.compareRevision)
                                         : ""

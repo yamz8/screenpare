@@ -53,8 +53,9 @@ private:
     std::shared_ptr<RenderState> m_state;
 };
 
-// image://compare/<reference|target|difference>/<revision>: a picture of the
-// latest comparison, at its full size or shrunk into the requested one.
+// image://compare/<reference|target|difference>/<revision>/<width>x<height>:
+// a picture of the latest comparison, shrunk to fit that size, or at its
+// full size when the size is 0x0 or left out.
 class CompareProvider : public QQuickImageProvider {
 public:
     explicit CompareProvider(std::shared_ptr<RenderState> state);

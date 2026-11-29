@@ -6,7 +6,7 @@
 
 QImage Compare::onMedia(const QImage &media, QSize screenSize, FitMode mode, const Adjustments &adjust,
                         QSize canvas) {
-    QImage out(canvas, QImage::Format_ARGB32);
+    QImage out(canvas, QImage::Format_ARGB32_Premultiplied);
     out.fill(Qt::transparent);
     const QRectF placed = Render::placement(media.size(), screenSize, mode);
     const QRectF visible = placed.intersected(QRectF(QPointF(0, 0), QSizeF(screenSize)));
