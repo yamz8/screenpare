@@ -1,6 +1,6 @@
 # Screenpare
 
-![Screenpare showing one test pattern on nine screens](docs/screenshot.png)
+![Screenpare comparing a 6K picture with a laptop screen, with the detail the laptop loses in red](docs/screenshot.png)
 
 See one image or video on many screens at once: a phone, a tablet, laptops, monitors, an ultrawide and a television, plus the screen you're on. Each screen shows the media at its own resolution and shape, fitted, filled or stretched. Underneath it says how dense the screen is, what its desktop scaling makes it look like, how far the media is scaled (upscaled is flagged), and how much is lost to bars or cropping.
 
@@ -37,6 +37,7 @@ Screenpare never changes the file it opens.
 ## Build
 
 ```sh
+git clone https://github.com/yamz8/screenpare && cd screenpare
 bin/build                              # into build/
 bin/test                               # builds, then runs the tests offscreen
 cmake --install build --prefix ~/.local  # into the app launcher
