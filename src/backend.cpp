@@ -9,6 +9,7 @@
 #include <QProcess>
 #include <QThreadPool>
 #include <algorithm>
+#include <cmath>
 
 #include "filepicker.h"
 #include "screenprovider.h"
@@ -37,6 +38,56 @@ Backend::~Backend() = default;
 void Backend::addScreen(const ScreenPreset &screen) {
     m_screens.prepend(screen);
     emit screensChanged();
+}
+
+void Backend::detectScreen(const QString &hyprctl, const ScreenPreset &fallback) {
+    auto useFallback = [this, fallback] {
+        if (fallback.width <= 0 || fallback.height <= 0)
+            return;
+        addScreen(fallback);
+        m_displayScale = fallback.scale;
+        emit displayScaleChanged();
+    };
+    if (hyprctl.isEmpty()) {
+        useFallback();
+        return;
+    }
+    auto *process = new QProcess(this);
+    connect(process, &QProcess::errorOccurred, this, [process, useFallback](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        process->deleteLater();
+        useFallback();
+    });
+    connect(process, &QProcess::finished, this, [this, process, useFallback](int code) {
+        process->deleteLater();
+        const QJsonArray monitors = QJsonDocument::fromJson(process->readAllStandardOutput()).array();
+        QJsonObject monitor;
+        for (const QJsonValue &m : monitors)
+            if (monitor.isEmpty() || m["focused"].toBool())
+                monitor = m.toObject();
+        const int width = monitor["width"].toInt(), height = monitor["height"].toInt();
+        const double scale = monitor["scale"].toDouble();
+        if (code != 0 || width <= 0 || height <= 0 || scale <= 0) {
+            useFallback();
+            return;
+        }
+        // Hyprland gives the mode, before rotation: odd transforms turn the
+        // screen on its side.
+        const bool turned = monitor["transform"].toInt() % 2 == 1;
+        const double mmWidth = monitor["physicalWidth"].toDouble(), mmHeight = monitor["physicalHeight"].toDouble();
+        ScreenPreset here;
+        here.id = "this";
+        here.name = monitor["name"].toString();
+        here.width = turned ? height : width;
+        here.height = turned ? width : height;
+        here.diagonal = mmWidth > 0 && mmHeight > 0 ? std::hypot(mmWidth, mmHeight) / 25.4 : 0;
+        here.scale = scale;
+        addScreen(here);
+        m_displayScale = scale;
+        emit displayScaleChanged();
+    });
+    process->start(hyprctl, {"-j", "monitors"});
 }
 
 void Backend::setTools(const QString &ffmpeg, const QString &ffprobe) {

@@ -34,6 +34,9 @@ ApplicationWindow {
     property bool trueScale: false
     // In the detail view, 1 is one screen pixel per pixel of this display.
     property real zoom: 1
+    // The display's real scale: Screen.devicePixelRatio rounds a fractional
+    // scale up on Wayland, which would make 100% too small.
+    readonly property real displayScale: backend.displayScale > 0 ? backend.displayScale : Screen.devicePixelRatio
 
     function screenName(s) {
         if (!s)
@@ -89,14 +92,21 @@ ApplicationWindow {
         else
             tileSize = Math.min(420, tileSize * 1.2)
     }
+    // Zooming keeps the middle of what's in view in the middle.
+    function setZoom(value) {
+        const fx = (detailView.contentX + detailView.width / 2) / detailView.contentWidth
+        const fy = (detailView.contentY + detailView.height / 2) / detailView.contentHeight
+        zoom = Math.max(0.05, Math.min(8, value))
+        Qt.callLater(detailView.centerOn, fx, fy)
+    }
     function zoomBy(factor) {
-        zoom = Math.max(0.05, Math.min(8, zoom * factor))
+        setZoom(zoom * factor)
     }
     function fitZoom() {
         if (!current)
             return
-        zoom = Math.min(1, Math.min((detailView.width - 32) / current.width, (detailView.height - 32) / current.height)
-                           * Screen.devicePixelRatio)
+        setZoom(Math.min(1, Math.min((detailView.width - 32) / current.width, (detailView.height - 32) / current.height)
+                            * win.displayScale))
     }
 
     Shortcut { sequence: "?"; onActivated: help.opened ? help.close() : help.open() }
@@ -127,14 +137,20 @@ ApplicationWindow {
         sequence: "-"
         onActivated: win.mode === 1 ? win.zoomBy(0.8) : win.tileSize = Math.max(80, win.tileSize / 1.2)
     }
-    Shortcut { sequence: "1"; enabled: win.mode === 1; onActivated: win.zoom = 1 }
+    Shortcut { sequence: "1"; enabled: win.mode === 1; onActivated: win.setZoom(1) }
     Shortcut { sequence: "0"; enabled: win.mode === 1; onActivated: win.fitZoom() }
     Shortcut { sequence: "."; enabled: backend.video; onActivated: backend.step(1) }
     Shortcut { sequence: ","; enabled: backend.video; onActivated: backend.step(-1) }
     Shortcut { sequence: ">"; enabled: backend.video; onActivated: backend.step(10) }
     Shortcut { sequence: "<"; enabled: backend.video; onActivated: backend.step(-10) }
 
-    onModeChanged: if (mode === 1) zoom = 1
+    // The pixel view opens at 100% on the middle of the screen, not its corner.
+    onModeChanged: if (mode === 1) {
+        zoom = 1
+        Qt.callLater(detailView.centerOn, 0.5, 0.5)
+    }
+    // Moving to another screen in the pixel view starts it in the middle too.
+    onCurrentChanged: if (mode === 1) Qt.callLater(detailView.centerOn, 0.5, 0.5)
 
     Item {
         anchors.fill: parent
@@ -401,6 +417,7 @@ ApplicationWindow {
                                     frameWidth: win.frameSize(modelData).width
                                     frameHeight: win.frameSize(modelData).height
                                     selected: win.selected === index
+                                    displayScale: win.displayScale
                                     onClicked: win.selected = index
                                     onActivated: { win.selected = index; win.mode = 1 }
                                 }
@@ -457,6 +474,7 @@ ApplicationWindow {
 
                         Flickable {
                             id: detailView
+                            objectName: "detailView"
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
@@ -466,13 +484,20 @@ ApplicationWindow {
                             ScrollBar.vertical: ScrollBar {}
                             ScrollBar.horizontal: ScrollBar {}
 
+                            // Puts the point fx, fy (0 to 1 across the
+                            // content) in the middle of the view.
+                            function centerOn(fx, fy) {
+                                contentX = Math.max(0, Math.min(contentWidth - width, fx * contentWidth - width / 2))
+                                contentY = Math.max(0, Math.min(contentHeight - height, fy * contentHeight - height / 2))
+                            }
+
                             Image {
                                 id: full
                                 objectName: "fullPicture"
                                 // Screen pixels map to this display's device
                                 // pixels, so 100% is the real sharpness.
-                                width: win.current ? win.current.width * win.zoom / Screen.devicePixelRatio : 0
-                                height: win.current ? win.current.height * win.zoom / Screen.devicePixelRatio : 0
+                                width: win.current ? win.current.width * win.zoom / win.displayScale : 0
+                                height: win.current ? win.current.height * win.zoom / win.displayScale : 0
                                 x: (detailView.contentWidth - width) / 2
                                 y: (detailView.contentHeight - height) / 2
                                 asynchronous: true

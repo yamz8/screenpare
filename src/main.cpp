@@ -10,6 +10,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QStandardPaths>
 #include <QtMath>
 #include <QTimer>
 #include <QUrl>
@@ -43,9 +44,10 @@ int main(int argc, char *argv[]) {
     Backend backend(&picker);
 
     // The screen the app runs on comes first, so the others are compared
-    // with what the user is looking at. Qt knows its logical size, scale and
-    // physical size; a screen that reports no physical size counts as 96 ppi.
-    if (QScreen *screen = QGuiApplication::primaryScreen(); screen && qEnvironmentVariable("QT_QPA_PLATFORM") != "offscreen") {
+    // with what the user is looking at. Hyprland knows its real pixels and
+    // fractional scale; Qt's QScreen rounds a 1.25 scale up to 2, so it is
+    // only the fallback (and counts a screen with no physical size as 96 ppi).
+    if (QScreen *screen = QGuiApplication::primaryScreen(); screen && QGuiApplication::platformName() != "offscreen") {
         const double scale = screen->devicePixelRatio();
         const QSizeF mm = screen->physicalSize();
         ScreenPreset here;
@@ -55,8 +57,8 @@ int main(int argc, char *argv[]) {
         here.height = qRound(screen->size().height() * scale);
         here.diagonal = mm.isEmpty() ? 0 : qSqrt(mm.width() * mm.width() + mm.height() * mm.height()) / 25.4;
         here.scale = scale;
-        if (here.width > 0 && here.height > 0)
-            backend.addScreen(here);
+        const bool hyprland = qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE");
+        backend.detectScreen(hyprland ? QStandardPaths::findExecutable("hyprctl") : QString(), here);
     }
 
     QQmlApplicationEngine engine;

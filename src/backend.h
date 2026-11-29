@@ -39,6 +39,10 @@ class Backend : public QObject {
     Q_PROPERTY(int temperature READ temperature WRITE setTemperature NOTIFY settingsChanged)
     Q_PROPERTY(bool grayscale READ grayscale WRITE setGrayscale NOTIFY settingsChanged)
     Q_PROPERTY(bool adjusted READ adjusted NOTIFY settingsChanged)
+    // How many device pixels this display gives one logical pixel, as the
+    // compositor says (1.25), not as Qt's QScreen rounds it (2). Zero until
+    // known.
+    Q_PROPERTY(double displayScale READ displayScale NOTIFY displayScaleChanged)
 
 public:
     explicit Backend(FilePicker *picker = nullptr, std::shared_ptr<RenderState> state = {},
@@ -48,6 +52,11 @@ public:
     std::shared_ptr<RenderState> renderState() const { return m_state; }
     // Puts a screen first in the list, such as the one the app runs on.
     void addScreen(const ScreenPreset &screen);
+    // Adds the screen the app runs on, as Hyprland describes its focused
+    // monitor: real pixels, fractional scale and millimetres. Without
+    // Hyprland, or if it doesn't answer, fallback is added instead.
+    void detectScreen(const QString &hyprctl, const ScreenPreset &fallback);
+    double displayScale() const { return m_displayScale; }
     QList<ScreenPreset> screenPresets() const { return m_screens; }
     // The tools the video path runs; the tests point them elsewhere.
     void setTools(const QString &ffmpeg, const QString &ffprobe);
@@ -96,6 +105,7 @@ signals:
     void revisionChanged();
     void screensChanged();
     void settingsChanged();
+    void displayScaleChanged();
 
 private:
     void setBusy(bool busy);
@@ -129,4 +139,5 @@ private:
     int m_generation = 0;
     FitMode m_mode = FitMode::Fit;
     Adjustments m_adjust;
+    double m_displayScale = 0;
 };

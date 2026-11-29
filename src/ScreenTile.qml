@@ -13,6 +13,8 @@ Item {
     required property real frameWidth
     required property real frameHeight
     required property bool selected
+    // The display's real scale, for rendering tiles sharp.
+    required property real displayScale
     signal clicked()
     signal activated()
 
@@ -49,8 +51,8 @@ Item {
             smooth: true
             mipmap: true
             fillMode: Image.Stretch
-            sourceSize: Qt.size(Math.max(1, Math.round(width * Screen.devicePixelRatio)),
-                                Math.max(1, Math.round(height * Screen.devicePixelRatio)))
+            sourceSize: Qt.size(Math.max(1, Math.round(width * tile.displayScale)),
+                                Math.max(1, Math.round(height * tile.displayScale)))
             source: backend.hasMedia
                     ? "image://screen/%1x%2/%3".arg(tile.screen.width).arg(tile.screen.height).arg(backend.revision)
                     : ""

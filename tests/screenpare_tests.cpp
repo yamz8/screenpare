@@ -365,6 +365,45 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 10000);
     }
 
+    void backendAsksHyprlandForThisScreen() {
+        // Qt rounds a 1.25 scale up to 2; Hyprland's answer is the real one.
+        QTemporaryDir hypr;
+        const QString command = fakeHyprctl(hypr.path());
+        QVERIFY(write(hypr.filePath("response.json"),
+                      R"([{"name":"HDMI-A-1","width":3840,"height":2160,"scale":1.5,"physicalWidth":600,"physicalHeight":340,"transform":0,"focused":false},
+                          {"name":"eDP-1","width":1920,"height":1080,"scale":1.25,"physicalWidth":310,"physicalHeight":170,"transform":0,"focused":true}])"));
+        ScreenPreset qt{"this", "eDP-1", 3072, 1728, 13.9, 2};
+        Backend backend;
+        QSignalSpy scale(&backend, &Backend::displayScaleChanged);
+        backend.detectScreen(command, qt);
+        QTRY_COMPARE(scale.count(), 1);
+        const ScreenPreset here = backend.screenPresets().first();
+        QCOMPARE(here.id, QString("this"));
+        QCOMPARE(here.name, QString("eDP-1"));
+        QCOMPARE(here.pixels(), QSize(1920, 1080));
+        QCOMPARE(here.scale, 1.25);
+        QVERIFY(qAbs(here.diagonal - 13.92) < 0.01);
+        QCOMPARE(backend.displayScale(), 1.25);
+
+        // A monitor turned on its side swaps its mode.
+        QVERIFY(write(hypr.filePath("response.json"),
+                      R"([{"name":"DP-2","width":2560,"height":1440,"scale":1,"physicalWidth":0,"physicalHeight":0,"transform":1,"focused":true}])"));
+        Backend turned;
+        turned.detectScreen(command, qt);
+        QTRY_COMPARE(turned.screenPresets().first().pixels(), QSize(1440, 2560));
+        QCOMPARE(turned.screenPresets().first().diagonal, 0.0);
+
+        // No Hyprland, or no answer from it: Qt's view is better than none.
+        Backend without;
+        without.detectScreen({}, qt);
+        QCOMPARE(without.screenPresets().first().pixels(), QSize(3072, 1728));
+        QVERIFY(write(hypr.filePath("response.json"), "not json"));
+        Backend broken;
+        broken.detectScreen(command, qt);
+        QTRY_COMPARE(broken.screenPresets().first().id, QString("this"));
+        QCOMPARE(broken.displayScale(), 2.0);
+    }
+
     void backendKeepsSettingsInRange() {
         Backend backend;
         QVERIFY(!backend.adjusted());
@@ -642,6 +681,11 @@ private slots:
         QTRY_VERIFY(full->isVisible());
         QVERIFY(full->property("source").toString().startsWith("image://screen/2388x1668/"));
         QCOMPARE(item(window->contentItem(), "detailTitle")->property("text").toString(), QString("Tablet"));
+        // It opens on the middle of the screen, not its top-left corner.
+        auto *detail = item(window->contentItem(), "detailView");
+        const qreal overflow = detail->property("contentWidth").toReal() - detail->width();
+        QVERIFY(overflow > 0);
+        QTRY_VERIFY(qAbs(detail->property("contentX").toReal() - overflow / 2) < 2);
         QTest::keyClick(window, Qt::Key_Plus);
         QCOMPARE(item(window->contentItem(), "zoom")->property("text").toString(), QString("Zoom 125%"));
         QTest::keyClick(window, Qt::Key_Escape);
