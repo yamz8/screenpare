@@ -263,5 +263,47 @@ Comparison Compare::run(const QImage &media, const ScreenPreset &reference, cons
     c.differs = shown > 0 ? double(differs) / shown : 0;
     c.onlyReference = onReference > 0 ? double(onlyReference) / onReference : 0;
     c.onlyTarget = onTarget > 0 ? double(onlyTarget) / onTarget : 0;
+    c.heat = std::move(heat);
+    c.blocksAcross = blocksX;
     return c;
+}
+
+QList<QPointF> Compare::worstSpots(const Comparison &c, QSize window, int count) {
+    const int bw = c.blocksAcross, bh = bw > 0 ? int(c.heat.size()) / bw : 0;
+    if (bw <= 0 || bh <= 0 || window.isEmpty())
+        return {};
+    // A block counts by its heat squared, so a ridge going soft (orange and
+    // red) outweighs a wide sky whose grain and stars are a little different
+    // (yellow): on a night photo, summing the heat alone ranked them level.
+    // A little for every differing block, so faint changes still lead
+    // somewhere.
+    std::vector<double> score(c.heat.size());
+    for (size_t i = 0; i < score.size(); ++i)
+        score[i] = c.heat[i] < 0 ? 0 : 0.005 + double(c.heat[i]) * c.heat[i];
+    const int ww = std::clamp((window.width() + Block - 1) / Block, 1, bw);
+    const int wh = std::clamp((window.height() + Block - 1) / Block, 1, bh);
+    QList<QPointF> spots;
+    std::vector<double> table(size_t(bw + 1) * (bh + 1));
+    auto at = [&](int x, int y) -> double & { return table[size_t(y) * (bw + 1) + x]; };
+    while (spots.size() < count) {
+        // Sums over every window at once, from a table of running sums.
+        for (int y = 0; y < bh; ++y)
+            for (int x = 0; x < bw; ++x)
+                at(x + 1, y + 1) = score[size_t(y) * bw + x] + at(x, y + 1) + at(x + 1, y) - at(x, y);
+        double best = 0;
+        int bx = 0, by = 0;
+        for (int y = 0; y + wh <= bh; ++y)
+            for (int x = 0; x + ww <= bw; ++x) {
+                const double sum = at(x + ww, y + wh) - at(x, y + wh) - at(x + ww, y) + at(x, y);
+                if (sum > best + 1e-9)
+                    best = sum, bx = x, by = y;
+            }
+        if (best <= 0)
+            break;
+        spots.append(QPointF((bx + ww / 2.0) / bw, (by + wh / 2.0) / bh));
+        // What this window shows is seen; the next spot is somewhere else.
+        for (int y = by; y < by + wh; ++y)
+            std::fill_n(score.begin() + (size_t(y) * bw + bx), ww, 0.0);
+    }
+    return spots;
 }

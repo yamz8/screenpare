@@ -80,6 +80,11 @@ Item {
             onContentXChanged: if (pane.partner && pane.partner.view.contentX !== contentX) pane.partner.view.contentX = contentX
             onContentYChanged: if (pane.partner && pane.partner.view.contentY !== contentY) pane.partner.view.contentY = contentY
 
+            // Puts the point fx, fy (0 to 1 across the picture) in the middle.
+            function centerOnPicture(fx, fy) {
+                contentX = pane.snap(Math.max(0, Math.min(contentWidth - width, picture.x + fx * picture.width - width / 2)))
+                contentY = pane.snap(Math.max(0, Math.min(contentHeight - height, picture.y + fy * picture.height - height / 2)))
+            }
             // Puts the point fx, fy (0 to 1 across the content) in the middle,
             // on a whole device pixel.
             function centerOn(fx, fy) {

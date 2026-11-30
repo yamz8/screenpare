@@ -123,6 +123,10 @@ public:
     Q_INVOKABLE void clearError();
     // The next or previous screen to compare with, past the reference.
     Q_INVOKABLE void stepTarget(int delta);
+    // Where the comparison differs most, for a view of width x height of the
+    // reference's pixels: up to five middles, worst first, each as {x, y}
+    // fractions of the picture.
+    Q_INVOKABLE QVariantList worstSpots(double width, double height) const;
     // How far a screen is looked at from, in cm; zero for what's usual.
     Q_INVOKABLE void setDistance(const QString &id, double distance);
 

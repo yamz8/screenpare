@@ -297,6 +297,13 @@ void Backend::setCompareTarget(const QString &id) {
     scheduleCompare();
 }
 
+QVariantList Backend::worstSpots(double width, double height) const {
+    QVariantList spots;
+    for (const QPointF &p : Compare::worstSpots(m_comparison, QSize(qRound(width), qRound(height))))
+        spots.append(QVariantMap{{"x", p.x()}, {"y", p.y()}});
+    return spots;
+}
+
 void Backend::stepTarget(int delta) {
     const int count = int(m_screens.size());
     if (count < 2)

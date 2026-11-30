@@ -51,6 +51,29 @@ ApplicationWindow {
     // Which picture the flicker is on: the reference's, or the other screen's.
     property bool flickerOnReference: false
     // From the flicker, it goes to the difference.
+    // The places it differs most, worst first, found for the view at 100%
+    // when W is first pressed (null till then), and the one in view.
+    property var spots: null
+    property int spot: -1
+    function worstSpot() {
+        if (spots === null)
+            spots = backend.worstSpots(referencePane.view.width * displayScale, referencePane.view.height * displayScale)
+        if (spots.length === 0)
+            return
+        spot = (spot + 1) % spots.length
+        setZoom(1)
+        Qt.callLater(goToSpot)
+    }
+    function goToSpot() {
+        if (spots && spot >= 0 && spot < spots.length)
+            referencePane.view.centerOnPicture(spots[spot].x, spots[spot].y)
+    }
+    function forgetSpots() {
+        spots = null
+        spot = -1
+    }
+    readonly property int compareRevision: backend.compareRevision
+    onCompareRevisionChanged: forgetSpots()
     function toggleDifference() {
         showDifference = flicker || !showDifference
         flicker = false
@@ -218,6 +241,7 @@ ApplicationWindow {
     }
     function fitZoom() {
         if (mode === 2) {
+            forgetSpots()
             compareFitted = true
             return
         }
@@ -248,6 +272,7 @@ ApplicationWindow {
     Shortcut { sequence: "V"; onActivated: viewMenu.opened ? viewMenu.close() : viewMenu.open() }
     Shortcut { sequence: "D"; enabled: win.mode === 2; onActivated: win.toggleDifference() }
     Shortcut { sequence: "X"; enabled: win.mode === 2; onActivated: win.flicker = !win.flicker }
+    Shortcut { sequence: "W"; enabled: win.mode === 2 && backend.compareWidth > 0; onActivated: win.worstSpot() }
     // Twice a second, about as fast as the eye still tells the two apart, and
     // only once both pictures are in, so neither side ever flashes black.
     Timer {
@@ -696,6 +721,25 @@ ApplicationWindow {
                                     visible: running
                                 }
                                 Label {
+                                    objectName: "worstSpotLabel"
+                                    visible: win.spots !== null && (win.spot >= 0 || win.spots.length === 0)
+                                    text: win.spots !== null && win.spots.length > 0
+                                          ? qsTr("Worst spot %1 of %2").arg(win.spot + 1).arg(win.spots.length)
+                                          : qsTr("Nothing differs")
+                                    color: win.muted
+                                }
+                                Button {
+                                    objectName: "worstSpotButton"
+                                    text: qsTr("Worst spot")
+                                    flat: true
+                                    focusPolicy: Qt.NoFocus
+                                    enabled: backend.compareWidth > 0
+                                    Material.roundedScale: theme.radius
+                                    onClicked: win.worstSpot()
+                                    ToolTip.visible: hovered
+                                    ToolTip.text: qsTr("Go to where it differs most, then the next (W)")
+                                }
+                                Label {
                                     objectName: "compareZoom"
                                     text: qsTr("Zoom %1%").arg(win.number(win.zoomNow * 100, 0))
                                     color: win.muted
@@ -1088,6 +1132,7 @@ ApplicationWindow {
                     { keys: "C", action: qsTr("Compare the selected screen with the reference, or go back") },
                     { keys: "D", action: qsTr("In Compare, switch between the difference and the picture") },
                     { keys: "X", action: qsTr("In Compare, flicker between the two screens in place") },
+                    { keys: "W", action: qsTr("In Compare, go to where it differs most, then the next") },
                     { keys: "V", action: qsTr("Fit, display and screen settings") },
                     { keys: "H", action: qsTr("Hide or show the top bar") },
                     { keys: "+ −", action: qsTr("Bigger or smaller screens, or zoom") },

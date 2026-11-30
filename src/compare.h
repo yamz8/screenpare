@@ -1,6 +1,10 @@
 #pragma once
 
 #include <QImage>
+#include <QList>
+#include <QPointF>
+
+#include <vector>
 
 #include "render.h"
 #include "screens.h"
@@ -31,6 +35,11 @@ struct Comparison {
     // the other way round (different shapes crop differently).
     double onlyReference = 0;
     double onlyTarget = 0;
+    // How different each Compare::Block of pixels looks, row by row, blocks
+    // across: -1 where it doesn't (or only one screen shows it), else 0 (just)
+    // to 1 (wholly).
+    std::vector<float> heat;
+    int blocksAcross = 0;
 };
 
 namespace Compare {
@@ -64,6 +73,12 @@ double fineDetail(const QImage &picture, const QImage &mask);
 // Enlarged, the screen's pixels stay hard-edged squares unless smooth.
 QImage onMedia(const QImage &media, QSize screenSize, FitMode mode, const Adjustments &adjust, QSize canvasSize,
                bool smooth);
+
+// Where the picture differs most, for a view of window pixels (the
+// reference's): the middles of up to count windows, worst first, none of
+// them overlapping another, as fractions of the picture across and down.
+// What only one screen shows doesn't count; its edge is plain to see.
+QList<QPointF> worstSpots(const Comparison &c, QSize window, int count = 5);
 
 // The reference is shown as the file was made; the adjustments are what the
 // other screen does to it.

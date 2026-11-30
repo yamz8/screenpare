@@ -490,6 +490,28 @@ private slots:
         QVERIFY2(c.differs < 0.05, qPrintable(QString::number(c.differs)));
     }
 
+    void worstSpotsFindWhereItDiffersMost() {
+        // 100 x 50 blocks: a wholly different patch near the bottom right,
+        // and a slightly different one near the top left.
+        Comparison c;
+        c.blocksAcross = 100;
+        c.heat.assign(100 * 50, -1);
+        for (int y = 40; y < 46; ++y)
+            for (int x = 80; x < 86; ++x)
+                c.heat[y * 100 + x] = 1;
+        for (int y = 5; y < 8; ++y)
+            for (int x = 10; x < 13; ++x)
+                c.heat[y * 100 + x] = 0.1f;
+        // A view of 40 x 40 pixels, 10 x 10 blocks.
+        const QList<QPointF> spots = Compare::worstSpots(c, QSize(40, 40));
+        QCOMPARE(spots.size(), 2);
+        QVERIFY(qAbs(spots[0].x() * 100 - 83) <= 5 && qAbs(spots[0].y() * 50 - 43) <= 5);
+        QVERIFY(qAbs(spots[1].x() * 100 - 11.5) <= 5 && qAbs(spots[1].y() * 50 - 6.5) <= 5);
+        // Nothing different, nowhere to go.
+        c.heat.assign(100 * 50, -1);
+        QVERIFY(Compare::worstSpots(c, QSize(40, 40)).isEmpty());
+    }
+
     void compareShowsTheOtherScreensPixelsAsSquares() {
         // A hard edge down the middle of a file as big as the small screen:
         // blown up four times to the reference, its pixels stay squares, so
@@ -936,6 +958,10 @@ private slots:
 
         QImage image(1280, 720, QImage::Format_RGB32);
         image.fill(Qt::green);
+        // And a patch of fine detail, for Compare to find.
+        for (int y = 500; y < 600; ++y)
+            for (int x = 900; x < 1000; ++x)
+                image.setPixel(x, y, (x + y) % 2 ? qRgb(0, 0, 0) : qRgb(255, 255, 255));
         QVERIFY(image.save(dir.filePath("frame.png")));
         backend.open(QUrl::fromLocalFile(dir.filePath("frame.png")));
         QTRY_VERIFY(backend.hasMedia());
@@ -1025,6 +1051,25 @@ private slots:
                      qPrintable(QString::number(leftView->property("contentX").toReal())));
         leftView->setProperty("contentX", 300);
         QCOMPARE(item(targetPane, "view")->property("contentX").toReal(), 300.0);
+        // W goes to where it differs most, at 100%, and on to the next.
+        auto *spotLabel = item(window->contentItem(), "worstSpotLabel");
+        QVERIFY(!spotLabel->isVisible());
+        QTest::keyClick(window, Qt::Key_0);
+        QTest::keyClick(window, Qt::Key_W);
+        QTRY_VERIFY(spotLabel->isVisible());
+        QVERIFY2(spotLabel->property("text").toString().startsWith("Worst spot 1 of "),
+                 qPrintable(spotLabel->property("text").toString()));
+        QCOMPARE(item(window->contentItem(), "compareZoom")->property("text").toString(), QString("Zoom 100%"));
+        const QVariantList spots = backend.worstSpots(leftView->width() * window->devicePixelRatio(),
+                                                      leftView->height() * window->devicePixelRatio());
+        QVERIFY(!spots.isEmpty());
+        // The patch is in view: its middle is at (950, 550) of 1280 x 720.
+        const qreal fx = (leftView->property("contentX").toReal() + leftView->width() / 2) / leftView->property("contentWidth").toReal();
+        const qreal fy = (leftView->property("contentY").toReal() + leftView->height() / 2) / leftView->property("contentHeight").toReal();
+        QVERIFY2(qAbs(fx - 950.0 / 1280) < 0.1 && qAbs(fy - 550.0 / 720) < 0.15, qPrintable(QString("%1 %2").arg(fx).arg(fy)));
+        // Fit, the spots are forgotten.
+        QTest::keyClick(window, Qt::Key_0);
+        QTRY_VERIFY(!spotLabel->isVisible());
         // H hides the side panel for more room, and brings it back.
         auto *openButton = item(window->contentItem(), "openButton");
         QTest::keyClick(window, Qt::Key_H);
