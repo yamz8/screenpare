@@ -233,12 +233,15 @@ Item {
                 y: pane.snap((flick.contentHeight - height) / 2)
                 asynchronous: true
                 cache: false
+                // A new comparison replaces the old picture once it's in,
+                // never through black.
+                retainWhileLoading: true
                 smooth: pane.smoothPicture
                 mipmap: pane.smoothPicture
                 // The size to load at is in the address, never in sourceSize:
                 // changing sourceSize while a picture loads stalls Qt's loader
                 // for good, and the pane stays black.
-                visible: !(pane.showAlt && altPicture.status === Image.Ready)
+                visible: !(pane.showAlt && altPicture.visible)
                 source: pane.source === "" ? ""
                         : "%1/%2x%3".arg(pane.source).arg(pane.loadSize.width).arg(pane.loadSize.height)
             }
@@ -255,9 +258,10 @@ Item {
                     objectName: "altPicture"
                     width: picture.width
                     height: picture.height
-                    visible: (pane.showAlt || pane.swipe) && status === Image.Ready
+                    visible: (pane.showAlt || pane.swipe) && (status === Image.Ready || status === Image.Loading)
                     asynchronous: true
                     cache: false
+                    retainWhileLoading: true
                     smooth: pane.smoothPicture
                     mipmap: pane.smoothPicture
                     source: pane.altSource === "" ? ""

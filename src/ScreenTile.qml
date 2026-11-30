@@ -52,6 +52,7 @@ Item {
             anchors.fill: parent
             anchors.margins: parent.border.width
             asynchronous: true
+            retainWhileLoading: true
             smooth: true
             mipmap: true
             fillMode: Image.Stretch

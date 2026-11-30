@@ -733,6 +733,7 @@ ApplicationWindow {
                                 y: win.snap((detailView.contentHeight - height) / 2)
                                 asynchronous: true
                                 cache: false
+                                retainWhileLoading: true
                                 smooth: win.zoom < 1
                                 mipmap: win.zoom < 1
                                 source: win.mode === 1 && win.current
