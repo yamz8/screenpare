@@ -474,7 +474,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.leftMargin: 4
                         spacing: 8
-                        visible: backend.hasMedia && win.mode !== 2
+                        visible: backend.hasMedia && win.mode === 0
                         Label {
                             objectName: "fileName"
                             Layout.maximumWidth: 260
@@ -493,6 +493,32 @@ ApplicationWindow {
                             color: win.muted
                             font.pixelSize: 12
                             elide: Text.ElideRight
+                        }
+                    }
+                    // The pixel view's screen, and everything it does to the
+                    // media; in full on hover when the bar cuts it short.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 4
+                        spacing: 8
+                        visible: backend.hasMedia && win.mode === 1
+                        Label {
+                            objectName: "detailTitle"
+                            text: win.screenName(win.current)
+                            font.weight: Font.DemiBold
+                            font.pixelSize: 13
+                        }
+                        Label {
+                            objectName: "detailFacts"
+                            Layout.fillWidth: true
+                            text: win.screenFacts(win.current)
+                            color: win.muted
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                            HoverHandler { id: factsHover }
+                            ToolTip.visible: factsHover.hovered && truncated
+                            ToolTip.delay: 300
+                            ToolTip.text: text
                         }
                     }
                     Item {
@@ -543,20 +569,23 @@ ApplicationWindow {
                             id: chipRow
                             anchors.centerIn: parent
                             spacing: 7
-                            BusyIndicator {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 16
-                                height: 16
-                                running: backend.compareBusy || !verdictChip.v.kind
-                                visible: running
-                            }
+                            // Pulses while it works the answer out.
                             Rectangle {
+                                id: chipDot
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: !!verdictChip.v.kind && !backend.compareBusy
                                 width: 8
                                 height: 8
                                 radius: 4
                                 color: verdictChip.tint
+                                readonly property bool working: backend.compareBusy || !verdictChip.v.kind
+                                opacity: 1
+                                SequentialAnimation on opacity {
+                                    running: chipDot.working
+                                    loops: Animation.Infinite
+                                    alwaysRunToEnd: true
+                                    NumberAnimation { to: 0.25; duration: 450; easing.type: Easing.InOutQuad }
+                                    NumberAnimation { to: 1; duration: 450; easing.type: Easing.InOutQuad }
+                                }
                             }
                             Label {
                                 objectName: "verdictShort"
@@ -646,6 +675,14 @@ ApplicationWindow {
                         visible: win.mode === 2 && backend.hasMedia && !win.compareFitted
                         iconName: "fit"
                         text: win.percent(win.zoomNow)
+                        tip: qsTr("Fit to the window (0)")
+                        onClicked: win.fitZoom()
+                    }
+                    IconButton {
+                        objectName: "zoom"
+                        visible: win.mode === 1 && backend.hasMedia
+                        iconName: "fit"
+                        text: win.percent(win.zoom)
                         tip: qsTr("Fit to the window (0)")
                         onClicked: win.fitZoom()
                     }
@@ -800,48 +837,6 @@ ApplicationWindow {
                         anchors.fill: parent
                         anchors.topMargin: errorBar.visible ? errorBar.height : 0
                         spacing: 0
-
-                        // The screen, and everything it does to the media.
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Layout.leftMargin: 20
-                            Layout.rightMargin: 12
-                            Layout.topMargin: 12
-                            Layout.bottomMargin: 12
-                            spacing: 8
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 3
-                                Label {
-                                    objectName: "detailTitle"
-                                    Layout.fillWidth: true
-                                    text: win.screenName(win.current)
-                                    font.pixelSize: 19
-                                    font.weight: Font.Bold
-                                    elide: Text.ElideRight
-                                }
-                                Label {
-                                    objectName: "detailFacts"
-                                    Layout.fillWidth: true
-                                    text: win.screenFacts(win.current)
-                                    color: win.muted
-                                    font.pixelSize: 13
-                                    elide: Text.ElideRight
-                                }
-                            }
-                            IconButton {
-                                objectName: "zoom"
-                                iconName: "fit"
-                                text: win.percent(win.zoom)
-                                tip: qsTr("Fit to the window (0)")
-                                onClicked: win.fitZoom()
-                            }
-                        }
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 1
-                            color: win.line
-                        }
 
                         Flickable {
                             id: detailView
@@ -1074,7 +1069,7 @@ ApplicationWindow {
                 // How far each compared screen is looked at from.
                 Label {
                     visible: win.mode === 2
-                    Layout.topMargin: 12
+                    Layout.topMargin: 18
                     text: qsTr("Viewing distance")
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
@@ -1109,7 +1104,7 @@ ApplicationWindow {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.topMargin: 12
+                    Layout.topMargin: 18
                     Label {
                         Layout.fillWidth: true
                         text: qsTr("Display settings")
@@ -1143,6 +1138,7 @@ ApplicationWindow {
                 Slider {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 30
+                    Layout.bottomMargin: 4
                     from: 0.2
                     to: 1
                     value: backend.brightness
@@ -1156,6 +1152,7 @@ ApplicationWindow {
                 Slider {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 30
+                    Layout.bottomMargin: 4
                     from: 1.6
                     to: 2.8
                     stepSize: 0.1
@@ -1170,6 +1167,7 @@ ApplicationWindow {
                 Slider {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 30
+                    Layout.bottomMargin: 4
                     from: 6500
                     to: 2500
                     stepSize: 100
@@ -1189,7 +1187,7 @@ ApplicationWindow {
                 Label {
                     text: qsTr("Screens")
                     visible: win.mode === 0
-                    Layout.topMargin: 12
+                    Layout.topMargin: 18
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
                     font.letterSpacing: 0.8
