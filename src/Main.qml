@@ -176,9 +176,30 @@ ApplicationWindow {
             return qsTr("%1 looks as sharp as %2 from %3 cm").arg(a).arg(b).arg(cm)
         if (v.kind === "sharper")
             return qsTr("%1 looks sharper than %2 from %3 cm").arg(a).arg(b).arg(cm)
-        const tint = v.ratio < 0.8 ? (theme.colors.yellow || theme.accent) : theme.accent
+        const tint = verdictTint()
         return qsTr("%1 looks %2 as sharp as %3 from %4 cm").arg(a)
                    .arg("<font color=\"%1\">%2</font>".arg(tint).arg(percent(v.ratio))).arg(b).arg(cm)
+    }
+    // The grid badges' colors: green as sharp, yellow a little softer, red
+    // much softer.
+    function verdictTint() {
+        const v = backend.verdict
+        if (!v.kind)
+            return muted
+        if (v.kind === "same" || v.kind === "sharper")
+            return theme.colors.green || "#9ece6a"
+        return v.ratio < 0.8 ? (theme.colors.red || "#f7768e") : (theme.colors.yellow || "#e0af68")
+    }
+    // The answer in a few words, for the bar.
+    function verdictShort() {
+        const v = backend.verdict
+        if (!v.kind)
+            return qsTr("Comparing…")
+        if (v.kind === "same")
+            return qsTr("As sharp")
+        if (v.kind === "sharper")
+            return qsTr("Sharper")
+        return qsTr("%1 as sharp").arg(percent(v.ratio))
     }
     // Under it, in plain words: from how far they'd look the same, and what
     // differs up close.
@@ -201,12 +222,13 @@ ApplicationWindow {
         if (backend.compareWidth > 0)
             parts.push(qsTr("%1 of the picture differs up close").arg(percent(backend.differs)))
         if (backend.onlyReference > 0.005)
-            parts.push(qsTr("it crops %1 of the picture").arg(percent(backend.onlyReference)))
+            parts.push(qsTr("It crops %1 of the picture").arg(percent(backend.onlyReference)))
         if (backend.onlyTarget > 0.005)
-            parts.push(qsTr("the reference crops %1").arg(percent(backend.onlyTarget)))
+            parts.push(qsTr("The reference crops %1").arg(percent(backend.onlyTarget)))
         if (backend.adjusted)
-            parts.push(qsTr("display settings on"))
-        return parts.join(" · ")
+            parts.push(qsTr("Display settings on"))
+        // One to a line, in the card.
+        return parts.join("\n")
     }
     // The arithmetic, in pixels per degree of view, for the tooltip.
     function verdictWhy() {
@@ -338,6 +360,7 @@ ApplicationWindow {
     Shortcut { sequence: "D"; enabled: win.mode === 2; onActivated: win.toggleDifference() }
     Shortcut { sequence: "X"; enabled: win.mode === 2; onActivated: win.toggleShow("flicker") }
     Shortcut { sequence: "S"; enabled: win.mode === 2; onActivated: win.toggleShow("swipe") }
+    Shortcut { sequence: "I"; enabled: win.mode === 2 && backend.hasMedia; onActivated: verdictCard.opened ? verdictCard.close() : verdictCard.open() }
     Shortcut { sequence: "W"; enabled: win.mode === 2 && backend.compareWidth > 0; onActivated: win.worstSpot() }
     // Twice a second, about as fast as the eye still tells the two apart, and
     // only once both pictures are in, so neither side ever flashes black.
@@ -447,7 +470,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.leftMargin: 4
                         spacing: 8
-                        visible: backend.hasMedia && !(toolbar.compact && win.mode === 2)
+                        visible: backend.hasMedia && win.mode !== 2
                         Label {
                             objectName: "fileName"
                             Layout.maximumWidth: 260
@@ -470,7 +493,7 @@ ApplicationWindow {
                     }
                     Item {
                         Layout.fillWidth: true
-                        visible: !backend.hasMedia || (toolbar.compact && win.mode === 2)
+                        visible: !backend.hasMedia
                     }
 
                     // What Compare puts side by side, read as one phrase.
@@ -499,6 +522,97 @@ ApplicationWindow {
                         currentIndex: backend.screens.findIndex(s => s.id === backend.compareTarget)
                         onActivated: index => backend.compareTarget = backend.screens[index].id
                     }
+                    // The answer, in a word or two and the color of the grid's
+                    // badges; a click, or I, opens the whole of it.
+                    Rectangle {
+                        id: verdictChip
+                        objectName: "verdictChip"
+                        readonly property var v: backend.verdict
+                        readonly property color tint: win.verdictTint()
+                        visible: win.mode === 2 && backend.hasMedia
+                        Layout.leftMargin: 6
+                        Layout.preferredHeight: 30
+                        Layout.preferredWidth: chipRow.implicitWidth + 24
+                        radius: 15
+                        color: Qt.rgba(tint.r, tint.g, tint.b, chipHover.hovered || verdictCard.opened ? 0.24 : 0.14)
+                        Row {
+                            id: chipRow
+                            anchors.centerIn: parent
+                            spacing: 7
+                            BusyIndicator {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 16
+                                height: 16
+                                running: backend.compareBusy || !verdictChip.v.kind
+                                visible: running
+                            }
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: !!verdictChip.v.kind && !backend.compareBusy
+                                width: 8
+                                height: 8
+                                radius: 4
+                                color: verdictChip.tint
+                            }
+                            Label {
+                                objectName: "verdictShort"
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: win.verdictShort()
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                        HoverHandler {
+                            id: chipHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: verdictCard.opened ? verdictCard.close() : verdictCard.open()
+                        }
+
+                        // Why: the sentence, what differs, and the arithmetic.
+                        Popup {
+                            id: verdictCard
+                            objectName: "verdictCard"
+                            // Escape closes it, not Compare.
+                            focus: true
+                            y: parent.height + 8
+                            width: Math.min(460, win.width - 40)
+                            padding: 16
+                            Material.roundedScale: theme.radius
+                            contentItem: ColumnLayout {
+                                spacing: 8
+                                Label {
+                                    objectName: "verdictLabel"
+                                    Layout.fillWidth: true
+                                    text: win.verdictText()
+                                    textFormat: Text.StyledText
+                                    font.pixelSize: 16
+                                    font.weight: Font.Bold
+                                    wrapMode: Text.Wrap
+                                }
+                                Label {
+                                    objectName: "verdictReason"
+                                    Layout.fillWidth: true
+                                    text: win.verdictLine()
+                                    font.pixelSize: 13
+                                    wrapMode: Text.Wrap
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: text !== ""
+                                    text: win.verdictWhy()
+                                    color: win.muted
+                                    font.pixelSize: 12
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                        visible: win.mode === 2 && backend.hasMedia
+                    }
                     Segmented {
                         readonly property var views: ["difference", "picture", "flicker", "swipe"]
                         Layout.leftMargin: toolbar.compact ? 4 : 10
@@ -509,6 +623,27 @@ ApplicationWindow {
                         labels: [qsTr("Difference"), qsTr("Picture"), qsTr("Flicker"), qsTr("Swipe")]
                         current: views.indexOf(win.show)
                         onPicked: index => win.show = views[index]
+                    }
+                    IconButton {
+                        objectName: "worstSpotButton"
+                        visible: win.mode === 2 && backend.hasMedia
+                        Layout.leftMargin: 4
+                        iconName: "target"
+                        text: win.spot >= 0 && win.spots ? qsTr("%1 of %2").arg(win.spot + 1).arg(win.spots.length) : ""
+                        enabled: backend.compareWidth > 0 && !(win.spots !== null && win.spots.length === 0)
+                        tip: win.spots !== null && win.spots.length === 0 ? qsTr("Nothing differs")
+                             : qsTr("Go to where it differs most, then the next (W)")
+                        onClicked: win.worstSpot()
+                    }
+                    // The zoom, only once it's no longer fitted; a click fits
+                    // it again.
+                    IconButton {
+                        objectName: "compareZoom"
+                        visible: win.mode === 2 && backend.hasMedia && !win.compareFitted
+                        iconName: "fit"
+                        text: win.percent(win.zoomNow)
+                        tip: qsTr("Fit to the window (0)")
+                        onClicked: win.fitZoom()
                     }
                     IconButton {
                         id: viewButton
@@ -756,76 +891,13 @@ ApplicationWindow {
                     }
                 }
 
-                // Two screens side by side, lined up pixel for pixel, under
-                // the answer to "would I see the difference?".
+                // Two screens side by side, lined up pixel for pixel, with the answer
+                // to "would I see the difference?" in the bar.
                 Item {
                     ColumnLayout {
                         anchors.fill: parent
                         anchors.topMargin: errorBar.visible ? errorBar.height : 0
                         spacing: 0
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Layout.leftMargin: 20
-                            Layout.rightMargin: 12
-                            Layout.topMargin: 12
-                            Layout.bottomMargin: 12
-                            spacing: 8
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 3
-                                Label {
-                                    objectName: "verdictLabel"
-                                    Layout.fillWidth: true
-                                    text: win.verdictText()
-                                    textFormat: Text.StyledText
-                                    font.pixelSize: 19
-                                    font.weight: Font.Bold
-                                    elide: Text.ElideRight
-                                    // The arithmetic behind it, for whoever
-                                    // wants it.
-                                    HoverHandler { id: verdictHover }
-                                    ToolTip.visible: verdictHover.hovered && win.verdictWhy() !== ""
-                                    ToolTip.delay: 300
-                                    ToolTip.text: win.verdictWhy()
-                                }
-                                Label {
-                                    objectName: "verdictReason"
-                                    Layout.fillWidth: true
-                                    text: win.verdictLine()
-                                    color: win.muted
-                                    font.pixelSize: 13
-                                    elide: Text.ElideRight
-                                }
-                            }
-                            BusyIndicator {
-                                Layout.preferredWidth: 28
-                                Layout.preferredHeight: 28
-                                running: backend.compareBusy
-                                visible: running
-                            }
-                            IconButton {
-                                objectName: "worstSpotButton"
-                                iconName: "target"
-                                text: win.spots !== null && win.spots.length === 0 ? qsTr("Nothing differs")
-                                      : win.spot >= 0 && win.spots ? qsTr("Worst spot %1 of %2").arg(win.spot + 1).arg(win.spots.length)
-                                      : qsTr("Worst spot")
-                                enabled: backend.compareWidth > 0
-                                tip: qsTr("Go to where it differs most, then the next (W)")
-                                onClicked: win.worstSpot()
-                            }
-                            // The zoom, only once it's no longer fitted; a
-                            // click fits it again.
-                            IconButton {
-                                objectName: "compareZoom"
-                                visible: !win.compareFitted
-                                iconName: "fit"
-                                text: win.percent(win.zoomNow)
-                                tip: qsTr("Fit to the window (0)")
-                                onClicked: win.fitZoom()
-                            }
-                        }
 
                         Rectangle {
                             Layout.fillWidth: true
@@ -834,7 +906,6 @@ ApplicationWindow {
 
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.topMargin: 1
                                 spacing: 1
 
                                 ComparePane {
@@ -1171,6 +1242,7 @@ ApplicationWindow {
                     { keys: "D", action: qsTr("In Compare, switch between the difference and the picture") },
                     { keys: "X", action: qsTr("In Compare, flicker between the two screens in place") },
                     { keys: "S", action: qsTr("In Compare, swipe a divider between the two screens") },
+                    { keys: "I", action: qsTr("In Compare, why it looks that sharp") },
                     { keys: "W", action: qsTr("In Compare, go to where it differs most, then the next") },
                     { keys: "V", action: qsTr("Fit, display and screen settings") },
                     { keys: "H", action: qsTr("Hide or show the top bar") },

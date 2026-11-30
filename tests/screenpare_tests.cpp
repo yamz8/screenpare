@@ -1021,14 +1021,23 @@ private slots:
         // It opens on the difference; D shows the picture.
         QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/difference/"));
         QTRY_COMPARE(item(targetPane, "picture")->property("status").toInt(), 1);
+        QVERIFY(item(targetPane, "legend")->isVisible());
+        // The bar has the answer in a word or two; a click on it opens the
+        // whole of it.
+        auto *chip = item(window->contentItem(), "verdictChip");
+        QTRY_VERIFY(!item(chip, "verdictShort")->property("text").toString().startsWith("Comparing"));
+        QTest::mouseClick(window, Qt::LeftButton, {}, chip->mapToScene(QPointF(chip->width() / 2, chip->height() / 2)).toPoint());
+        QTRY_VERIFY(item(window->contentItem(), "verdictReason"));
         QTRY_VERIFY2(item(window->contentItem(), "verdictReason")->property("text").toString().contains("of the picture differs up close"),
                      qPrintable(item(window->contentItem(), "verdictReason")->property("text").toString()));
-        QVERIFY(item(targetPane, "legend")->isVisible());
         // The verdict says how the tablet looks next to the 6K, from 40 cm,
         // and why.
         const QString verdictText = item(window->contentItem(), "verdictLabel")->property("text").toString();
         QVERIFY2(verdictText.startsWith("Tablet looks ") && verdictText.endsWith(" from 40 cm"), qPrintable(verdictText));
         QVERIFY(!item(window->contentItem(), "verdictReason")->property("text").toString().isEmpty());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->findChild<QObject *>("verdictCard")->property("visible").toBool());
+        QVERIFY(referencePane->isVisible());
         QTest::keyClick(window, Qt::Key_Right);
         QCOMPARE(backend.compareTarget(), QString("laptop-fhd"));
         QTRY_COMPARE(item(targetPane, "paneTitle")->property("text").toString(), QString("Laptop"));
@@ -1084,11 +1093,11 @@ private slots:
         QCOMPARE(item(targetPane, "view")->property("contentX").toReal(), 300.0);
         // W goes to where it differs most, at 100%, and on to the next.
         auto *spotButton = item(window->contentItem(), "worstSpotButton");
-        QCOMPARE(spotButton->property("text").toString(), QString("Worst spot"));
+        QCOMPARE(spotButton->property("text").toString(), QString());
         QTest::keyClick(window, Qt::Key_0);
         QVERIFY(!item(window->contentItem(), "compareZoom")->isVisible());
         QTest::keyClick(window, Qt::Key_W);
-        QTRY_VERIFY2(spotButton->property("text").toString().startsWith("Worst spot 1 of "),
+        QTRY_VERIFY2(spotButton->property("text").toString().startsWith("1 of "),
                      qPrintable(spotButton->property("text").toString()));
         QCOMPARE(item(window->contentItem(), "compareZoom")->property("text").toString(), QString("100%"));
         const QVariantList spots = backend.worstSpots(leftView->width() * window->devicePixelRatio(),
@@ -1100,7 +1109,7 @@ private slots:
         QVERIFY2(qAbs(fx - 950.0 / 1280) < 0.1 && qAbs(fy - 550.0 / 720) < 0.15, qPrintable(QString("%1 %2").arg(fx).arg(fy)));
         // Fit, the spots are forgotten.
         QTest::keyClick(window, Qt::Key_0);
-        QTRY_COMPARE(spotButton->property("text").toString(), QString("Worst spot"));
+        QTRY_COMPARE(spotButton->property("text").toString(), QString());
         // H hides the side panel for more room, and brings it back.
         auto *openButton = item(window->contentItem(), "openButton");
         QTest::keyClick(window, Qt::Key_H);
