@@ -12,6 +12,8 @@ Rectangle {
     required property int current
     // Each choice is named this and its index, for tests to find.
     property string namePrefix: ""
+    // Tighter, for a bar short of room.
+    property bool compact: false
     signal picked(int index)
 
     readonly property color tint: theme.foreground
@@ -36,7 +38,7 @@ Rectangle {
                 objectName: control.namePrefix + index
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.preferredWidth: label.implicitWidth + 24
+                Layout.preferredWidth: label.implicitWidth + (control.compact ? 10 : 24)
                 radius: Math.min(4, theme.radius)
                 color: on ? (theme.light ? theme.background : Qt.rgba(control.tint.r, control.tint.g, control.tint.b, 0.11))
                    : hover.hovered ? Qt.rgba(control.tint.r, control.tint.g, control.tint.b, 0.05)
@@ -46,8 +48,8 @@ Rectangle {
                 Label {
                     id: label
                     anchors.fill: parent
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 8
+                    anchors.leftMargin: control.compact ? 3 : 8
+                    anchors.rightMargin: control.compact ? 3 : 8
                     text: choice.modelData
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter

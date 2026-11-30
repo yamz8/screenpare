@@ -417,6 +417,11 @@ ApplicationWindow {
                 visible: win.toolbarShown
                 color: win.panel
 
+                // Short of room (a window tiled beside another), Compare drops
+                // the file's name, which the title bar still shows, and the
+                // pickers and the view switch take less.
+                readonly property bool compact: width < 1120
+
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
@@ -440,10 +445,9 @@ ApplicationWindow {
                     // The file, on one line: its name, then its size.
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.minimumWidth: 80
                         Layout.leftMargin: 4
                         spacing: 8
-                        visible: backend.hasMedia
+                        visible: backend.hasMedia && !(toolbar.compact && win.mode === 2)
                         Label {
                             objectName: "fileName"
                             Layout.maximumWidth: 260
@@ -466,12 +470,13 @@ ApplicationWindow {
                     }
                     Item {
                         Layout.fillWidth: true
-                        visible: !backend.hasMedia
+                        visible: !backend.hasMedia || (toolbar.compact && win.mode === 2)
                     }
 
                     // What Compare puts side by side, read as one phrase.
                     ScreenPicker {
                         objectName: "referenceBox"
+                        Layout.maximumWidth: toolbar.compact ? 136 : -1
                         visible: win.mode === 2 && backend.hasMedia
                         model: backend.screens.map(s => win.screenName(s))
                         currentIndex: backend.screens.findIndex(s => s.id === backend.compareReference)
@@ -488,6 +493,7 @@ ApplicationWindow {
                     }
                     ScreenPicker {
                         objectName: "targetBox"
+                        Layout.maximumWidth: toolbar.compact ? 136 : -1
                         visible: win.mode === 2 && backend.hasMedia
                         model: backend.screens.map(s => win.screenName(s))
                         currentIndex: backend.screens.findIndex(s => s.id === backend.compareTarget)
@@ -495,8 +501,9 @@ ApplicationWindow {
                     }
                     Segmented {
                         readonly property var views: ["difference", "picture", "flicker", "swipe"]
-                        Layout.leftMargin: 10
+                        Layout.leftMargin: toolbar.compact ? 4 : 10
                         Layout.preferredHeight: 34
+                        compact: toolbar.compact
                         visible: win.mode === 2 && backend.hasMedia
                         namePrefix: "show"
                         labels: [qsTr("Difference"), qsTr("Picture"), qsTr("Flicker"), qsTr("Swipe")]
