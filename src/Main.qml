@@ -287,6 +287,7 @@ ApplicationWindow {
     function errorText() {
         switch (backend.errorKind) {
         case "unreadable": return qsTr("Can't open %1 as an image or a video.").arg(backend.errorDetail)
+        case "undecodable": return qsTr("Can't decode the image %1. It may be too big for the memory that's free.").arg(backend.errorDetail)
         case "noffmpeg": return qsTr("Videos need %1, which isn't installed. Install ffmpeg to compare videos.").arg(backend.errorDetail)
         case "noframe": return qsTr("ffmpeg couldn't read a frame: %1").arg(backend.errorDetail)
         case "picker": return backend.errorDetail

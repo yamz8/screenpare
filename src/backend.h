@@ -93,8 +93,12 @@ public:
     QUrl source() const { return m_source; }
     QString fileName() const;
     bool hasMedia() const { return !m_media.isNull(); }
-    int mediaWidth() const { return m_media.width(); }
-    int mediaHeight() const { return m_media.height(); }
+    // The file's own size; a huge image is decoded smaller (decodeSize).
+    int mediaWidth() const { return m_media.isNull() ? 0 : m_fileSize.width(); }
+    int mediaHeight() const { return m_media.isNull() ? 0 : m_fileSize.height(); }
+    // The size a file this big is decoded at: itself, or smaller when no
+    // screen could show the difference.
+    static QSize decodeSize(QSize file);
     bool video() const { return m_video; }
     double duration() const { return m_duration; }
     double position() const { return m_position; }
@@ -168,7 +172,7 @@ signals:
 private:
     void setBusy(bool busy);
     void fail(const QString &kind, const QString &detail = {});
-    void showMedia(const QUrl &url, const QImage &image, bool video, double duration);
+    void showMedia(const QUrl &url, const QImage &image, bool video, double duration, QSize file = {});
     void probeVideo(const QUrl &url);
     // Shows the frame at seconds; when opening is set, as that new video's first.
     void grabFrame(double seconds, const QUrl &opening = {}, double duration = 0);
@@ -189,6 +193,7 @@ private:
     // The file a video's frames come from, which stays while a new one loads.
     QString m_videoPath;
     QImage m_media;
+    QSize m_fileSize;
     bool m_video = false;
     double m_duration = 0;
     double m_position = 0;

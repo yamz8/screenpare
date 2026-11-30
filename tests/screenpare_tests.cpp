@@ -288,6 +288,43 @@ private slots:
         QVERIFY(provider.requestImage("nonsense", &size, QSize()).isNull());
     }
 
+    void hugeImagesAreDecodedSmaller() {
+        // Anything a screen here can show is decoded whole.
+        QCOMPARE(Backend::decodeSize(QSize(800, 600)), QSize(800, 600));
+        QCOMPARE(Backend::decodeSize(QSize(7680, 4320)), QSize(7680, 4320));
+        QCOMPARE(Backend::decodeSize(QSize(30000, 3000)), QSize(30000, 3000));
+        // Past that, the shorter side keeps 6144 pixels.
+        QCOMPARE(Backend::decodeSize(QSize(28561, 14778)), QSize(11874, 6144));
+        QCOMPARE(Backend::decodeSize(QSize(31493, 27018)), QSize(7162, 6144));
+        // And a long one stops at 200 megapixels.
+        const QSize longOne = Backend::decodeSize(QSize(100000, 7000));
+        QVERIFY(double(longOne.width()) * longOne.height() <= 200e6 + 1e5);
+        QCOMPARE(qRound(longOne.width() / double(longOne.height())), qRound(100000 / 7000.0));
+
+        // Opened, the picture is the smaller one and the bar says the file's
+        // own size.
+        QTemporaryDir dir;
+        QImage image(6600, 6400, QImage::Format_RGB32);
+        image.fill(Qt::darkCyan);
+        QVERIFY(image.save(dir.filePath("big.jpg")));
+        image = QImage();
+        Backend backend;
+        backend.open(QUrl::fromLocalFile(dir.filePath("big.jpg")));
+        QTRY_VERIFY(backend.hasMedia());
+        QCOMPARE(backend.mediaWidth(), 6600);
+        QCOMPARE(backend.mediaHeight(), 6400);
+        QCOMPARE(backend.media().size(), Backend::decodeSize(QSize(6600, 6400)));
+        QVERIFY(backend.media().width() < 6600);
+
+        // An image that won't decode says so, rather than going to ffmpeg
+        // as a video.
+        write(dir.filePath("broken.jpg"), QByteArray("\xFF\xD8\xFF\xE0", 4) + QByteArray(64, 'x'));
+        backend.open(QUrl::fromLocalFile(dir.filePath("broken.jpg")));
+        QTRY_COMPARE(backend.errorKind(), QString("undecodable"));
+        QCOMPARE(backend.errorDetail(), QString("broken.jpg"));
+        QVERIFY(!backend.busy());
+    }
+
     void backendOpensAnImage() {
         QTemporaryDir dir;
         QImage image(800, 600, QImage::Format_RGB32);

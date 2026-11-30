@@ -423,17 +423,31 @@ void Backend::open(const QUrl &url) {
     QThreadPool::globalInstance()->start([self, source, path, generation] {
         QImageReader reader(path);
         reader.setAutoTransform(true);
-        QImage image = reader.canRead() ? reader.read() : QImage();
+        // A file Qt knows as an image but can't decode isn't a video either:
+        // it says so, rather than leaving ffmpeg to fail at it. Asked first,
+        // as a failed look at its size leaves the reader unable to tell.
+        const bool isImage = reader.canRead();
+        const QSize file = reader.size();
+        // No screen here is sharper than 6016 pixels across, so a photo far
+        // bigger than that is decoded smaller, which JPEG does cheaply, rather
+        // than refused for the memory it would take whole.
+        const QSize decode = Backend::decodeSize(file);
+        if (decode != file)
+            reader.setScaledSize(decode);
+        QImage image = isImage ? reader.read() : QImage();
         if (!image.isNull())
             image = image.convertToFormat(image.hasAlphaChannel() ? QImage::Format_ARGB32 : QImage::Format_RGB32);
         QMetaObject::invokeMethod(
             self.data(),
-            [self, source, image, generation] {
+            [self, source, image, generation, file, isImage] {
                 if (!self || generation != self->m_generation)
                     return;
                 if (!image.isNull())
-                    self->showMedia(source, image, false, 0);
-                else
+                    self->showMedia(source, image, false, 0, file);
+                else if (isImage) {
+                    self->setBusy(false);
+                    self->fail("undecodable", QFileInfo(source.toLocalFile()).fileName());
+                } else
                     self->probeVideo(source);
             },
             Qt::QueuedConnection);
@@ -474,9 +488,24 @@ void Backend::probeVideo(const QUrl &url) {
                              url.toLocalFile()});
 }
 
-void Backend::showMedia(const QUrl &url, const QImage &image, bool video, double duration) {
+QSize Backend::decodeSize(QSize file) {
+    if (file.isEmpty())
+        return file;
+    // The shorter side keeps at least 6144 pixels, enough for any screen in
+    // either orientation, filled or fitted; and no more than 200 megapixels
+    // are decoded however long the image is.
+    constexpr double keep = 6144, most = 200e6;
+    const double area = double(file.width()) * file.height();
+    const double scale = std::min({1.0, keep / std::min(file.width(), file.height()), std::sqrt(most / area)});
+    if (scale >= 1)
+        return file;
+    return QSize(std::max(1, int(std::lround(file.width() * scale))), std::max(1, int(std::lround(file.height() * scale))));
+}
+
+void Backend::showMedia(const QUrl &url, const QImage &image, bool video, double duration, QSize file) {
     m_source = url;
     m_media = image;
+    m_fileSize = file.isValid() && !file.isEmpty() ? file : image.size();
     m_video = video;
     m_duration = video ? duration : 0;
     m_state->setMedia(image);
@@ -530,6 +559,7 @@ void Backend::grabFrame(double seconds, const QUrl &opening, double duration) {
             return;
         }
         m_media = frame.convertToFormat(QImage::Format_RGB32);
+        m_fileSize = m_media.size();
         m_state->setMedia(m_media);
         // A video can change size midway; the screens' numbers follow.
         emit mediaChanged();

@@ -25,6 +25,7 @@
   "Both are past what 20/20 eyes can see": "Begge er skarpere end normalt syn kan se",
   "Both show the eye about the same detail": "Begge viser øjet omtrent lige mange detaljer",
   "Brightness %1%": "Lysstyrke %1 %",
+  "Can't decode the image %1. It may be too big for the memory that's free.": "Kan ikke afkode billedet %1. Det er måske for stort til den hukommelse, der er fri.",
   "Can't open %1 as an image or a video.": "Kan ikke åbne %1 som et billede eller en video.",
   "Compare the selected screen with the reference, or go back": "Sammenlign den valgte skærm med referencen, eller gå tilbage",
   "Comparing…": "Sammenligner…",

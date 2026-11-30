@@ -25,6 +25,7 @@
   "Both are past what 20/20 eyes can see": "Both are past what 20/20 eyes can see",
   "Both show the eye about the same detail": "Both show the eye about the same detail",
   "Brightness %1%": "Brightness %1%",
+  "Can't decode the image %1. It may be too big for the memory that's free.": "Can't decode the image %1. It may be too big for the memory that's free.",
   "Can't open %1 as an image or a video.": "Can't open %1 as an image or a video.",
   "Compare the selected screen with the reference, or go back": "Compare the selected screen with the reference, or go back",
   "Comparing…": "Comparing…",
