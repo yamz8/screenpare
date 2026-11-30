@@ -1,6 +1,6 @@
 # Screenpare
 
-![Screenpare comparing a 6K picture with a laptop screen, with the detail the laptop loses in red](docs/screenshot.png)
+![Screenpare swiping between a 6K display and a laptop on a mountain ridge: sharp on the 6K side, the laptop's pixels showing as squares on the other, under the verdict that the laptop looks 91% as sharp from 50 cm](docs/screenshot.png)
 
 See one image or video on many screens at once: a phone, a tablet, laptops, monitors, an ultrawide and a television, plus the screen you're on. Each screen shows the media at its own resolution and shape, fitted, filled or stretched. Underneath it says how dense the screen is, what its desktop scaling makes it look like, how far the media is scaled (upscaled is flagged), and how much is lost to bars or cropping.
 
@@ -11,6 +11,8 @@ See one image or video on many screens at once: a phone, a tablet, laptops, moni
 - **Videos.** A video is shown one frame at a time, grabbed with ffmpeg. Step through it with `,` `.` and `<` `>`, or the slider.
 
 Screenpare never changes the file it opens.
+
+![A file opens in Compare; Esc shows every screen; a 1080p desktop monitor compared with the 6K looks 63% as sharp; W goes to where it differs most, X flickers, S swipes](docs/demo.gif)
 
 ## Shortcuts
 
@@ -52,3 +54,5 @@ Needs Qt 6 (base, declarative, svg, wayland), CMake, and ffmpeg for videos and t
 ## License
 
 MIT. `src/portalfilepicker.{h,cpp}` is adapted from [Omacut](https://github.com/omacom/omacut).
+
+The photo in the screenshot and the demo is by [Marek Piwnicki](https://unsplash.com/@marekpiwnicki) on [Unsplash](https://unsplash.com/photos/snow-covered-mountain-under-blue-sky-during-daytime-DgdJ_0us5SE), used under the [Unsplash License](https://unsplash.com/license).
