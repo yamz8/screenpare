@@ -1099,6 +1099,10 @@ private slots:
         QTest::keyClick(window, Qt::Key_W);
         QTRY_VERIFY2(spotButton->property("text").toString().startsWith("1 of "),
                      qPrintable(spotButton->property("text").toString()));
+        // Showing the picture there keeps the place among the spots.
+        QTest::keyClick(window, Qt::Key_D);
+        QVERIFY(spotButton->property("text").toString().startsWith("1 of "));
+        QTest::keyClick(window, Qt::Key_D);
         QCOMPARE(item(window->contentItem(), "compareZoom")->property("text").toString(), QString("100%"));
         const QVariantList spots = backend.worstSpots(leftView->width() * window->devicePixelRatio(),
                                                       leftView->height() * window->devicePixelRatio());

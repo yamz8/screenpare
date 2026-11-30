@@ -52,11 +52,15 @@ ApplicationWindow {
     property string show: "difference"
     // The still view (difference or picture) to go back to from the others.
     property string still: "difference"
+    // The swipe is wider than the other views, so the spots found for one
+    // don't fit the other; between the others, W carries on where it was.
+    property bool wasSwipe: false
     onShowChanged: {
         if (show === "difference" || show === "picture")
             still = show
-        // The swipe is wider, so the spots found for the old view no longer fit.
-        forgetSpots()
+        if ((show === "swipe") !== wasSwipe)
+            forgetSpots()
+        wasSwipe = show === "swipe"
     }
     readonly property bool showDifference: show === "difference"
     readonly property bool flicker: show === "flicker"
@@ -602,7 +606,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     visible: text !== ""
                                     text: win.verdictWhy()
-                                    color: win.muted
+                                    color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.62)
                                     font.pixelSize: 12
                                     wrapMode: Text.Wrap
                                 }
