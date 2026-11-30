@@ -11,6 +11,11 @@ Item {
     required property string details
     // The difference's colors, in a key on the picture.
     property bool legend: false
+    readonly property var legendItems: [
+        { color: "#ffdc28", text: qsTr("A little different") },
+        { color: "#ff2814", text: qsTr("Very different") },
+        { color: "#e628dc", text: qsTr("Shown on only one") }
+    ]
     required property string source
     // The picture's size in this window's logical pixels.
     required property real pictureWidth
@@ -96,20 +101,44 @@ Item {
                 visible: pane.legend
                 x: Math.max(12, pane.pictureLeft + 12)
                 y: Math.min(flick.height, pane.pictureTop + picture.height) - height - 12
-                width: legendRow.implicitWidth + 18
-                height: legendRow.implicitHeight + 10
+                // Narrow, it wraps rather than running off the picture.
+                readonly property real room: Math.max(120, Math.min(flick.width, pane.pictureLeft + picture.width) - x - 12)
+                width: Math.min(legendOneLine.implicitWidth, room - 18) + 18
+                height: legendRow.height + 10
                 radius: Math.min(5, theme.radius + 1)
                 color: Qt.rgba(0.04, 0.045, 0.06, 0.74)
-                Row {
+                Flow {
                     id: legendRow
                     anchors.centerIn: parent
+                    width: Math.min(legendOneLine.implicitWidth, parent.room - 18)
                     spacing: 14
                     Repeater {
-                        model: [
-                            { color: "#ffdc28", text: qsTr("A little different") },
-                            { color: "#ff2814", text: qsTr("Very different") },
-                            { color: "#e628dc", text: qsTr("Shown on only one") }
-                        ]
+                        model: pane.legendItems
+                        delegate: Row {
+                            required property var modelData
+                            spacing: 6
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 8
+                                height: 8
+                                radius: 4
+                                color: modelData.color
+                            }
+                            Label {
+                                text: modelData.text
+                                font.pixelSize: 12
+                                color: "#dfe2ec"
+                            }
+                        }
+                    }
+                }
+                // The key on one line, unseen, to measure how wide it wants.
+                Row {
+                    id: legendOneLine
+                    visible: false
+                    spacing: 14
+                    Repeater {
+                        model: pane.legendItems
                         delegate: Row {
                             required property var modelData
                             spacing: 6

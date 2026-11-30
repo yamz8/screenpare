@@ -191,7 +191,7 @@ ApplicationWindow {
         if (v.kind === "softer")
             parts.push(qsTr("From %1 cm away it looks the same").arg(number(Math.ceil(v.sameFrom), 0)))
         else if (v.kind === "sharper")
-            parts.push(qsTr("It shows the eye more detail from there"))
+            parts.push(qsTr("The file's pixels look finer on it from there"))
         else if (t.limit === "eye" && r.limit === "eye")
             parts.push(qsTr("Both are past what 20/20 eyes can see"))
         else if (t.limit === "file" || r.limit === "file")
