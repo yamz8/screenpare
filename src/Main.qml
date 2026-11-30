@@ -45,6 +45,16 @@ ApplicationWindow {
 
     // Compare shows the other screen's picture, or where it differs.
     property bool showDifference: true
+    // Or it flickers between the two screens' pictures in place, which shows
+    // what changes as movement, and the eye is quick to catch movement.
+    property bool flicker: false
+    // Which picture the flicker is on: the reference's, or the other screen's.
+    property bool flickerOnReference: false
+    // From the flicker, it goes to the difference.
+    function toggleDifference() {
+        showDifference = flicker || !showDifference
+        flicker = false
+    }
     // The bar along the top, hidden with H for the whole window.
     property bool toolbarShown: true
     // The size to load a comparison picture at: halved for every halving of
@@ -226,17 +236,27 @@ ApplicationWindow {
     Shortcut {
         sequence: "Space"
         enabled: backend.hasMedia && (win.shown.length > 0 || win.mode === 2)
-        onActivated: win.mode === 2 ? win.showDifference = !win.showDifference : win.mode = win.mode === 0 ? 1 : 0
+        onActivated: win.mode === 2 ? win.toggleDifference() : win.mode = win.mode === 0 ? 1 : 0
     }
     Shortcut {
         sequence: "Return"
         enabled: backend.hasMedia && (win.shown.length > 0 || win.mode === 2)
-        onActivated: win.mode === 2 ? win.showDifference = !win.showDifference : win.mode = win.mode === 0 ? 1 : 0
+        onActivated: win.mode === 2 ? win.toggleDifference() : win.mode = win.mode === 0 ? 1 : 0
     }
     Shortcut { sequence: "C"; enabled: backend.hasMedia; onActivated: win.mode === 2 ? win.mode = 0 : win.compare() }
     Shortcut { sequence: "H"; onActivated: win.toolbarShown = !win.toolbarShown }
     Shortcut { sequence: "V"; onActivated: viewMenu.opened ? viewMenu.close() : viewMenu.open() }
-    Shortcut { sequence: "D"; enabled: win.mode === 2; onActivated: win.showDifference = !win.showDifference }
+    Shortcut { sequence: "D"; enabled: win.mode === 2; onActivated: win.toggleDifference() }
+    Shortcut { sequence: "X"; enabled: win.mode === 2; onActivated: win.flicker = !win.flicker }
+    // Twice a second, about as fast as the eye still tells the two apart, and
+    // only once both pictures are in, so neither side ever flashes black.
+    Timer {
+        interval: 500
+        repeat: true
+        running: win.flicker && win.mode === 2 && targetPane.ready
+        onRunningChanged: win.flickerOnReference = false
+        onTriggered: win.flickerOnReference = !win.flickerOnReference
+    }
     Shortcut { sequence: "Escape"; enabled: win.mode !== 0; onActivated: win.mode = 0 }
     // In Compare, the arrows change the screen compared with.
     function next(delta) {
@@ -397,13 +417,17 @@ ApplicationWindow {
                         onActivated: index => backend.compareTarget = backend.screens[index].id
                     }
                     Segmented {
-                        Layout.preferredWidth: 180
+                        Layout.preferredWidth: 260
                         Layout.leftMargin: 4
                         visible: win.mode === 2 && backend.hasMedia
                         namePrefix: "show"
-                        labels: [qsTr("Difference"), qsTr("Picture")]
-                        current: win.showDifference ? 0 : 1
-                        onPicked: index => win.showDifference = index === 0
+                        labels: [qsTr("Difference"), qsTr("Picture"), qsTr("Flicker")]
+                        current: win.flicker ? 2 : win.showDifference ? 0 : 1
+                        onPicked: index => {
+                            win.flicker = index === 2
+                            if (index < 2)
+                                win.showDifference = index === 0
+                        }
                     }
                     ToolButton {
                         id: viewButton
@@ -718,13 +742,20 @@ ApplicationWindow {
                                 Layout.fillHeight: true
                                 Layout.preferredWidth: 1
                                 partner: referencePane
-                                caption: win.showDifference ? qsTr("Difference") : qsTr("Picture")
-                                title: win.screenName(win.targetScreen)
-                                details: win.specs(win.targetScreen) + " · " + qsTr("%1 cm away").arg(win.number(win.targetScreen ? win.targetScreen.distance : 0, 0))
+                                // Flickering, it names the screen whose
+                                // picture is up.
+                                readonly property var showing: win.flicker && win.flickerOnReference
+                                                               ? win.referenceScreen : win.targetScreen
+                                caption: win.flicker ? qsTr("Flicker") : win.showDifference ? qsTr("Difference") : qsTr("Picture")
+                                title: win.screenName(showing)
+                                details: win.specs(showing) + " · " + qsTr("%1 cm away").arg(win.number(showing ? showing.distance : 0, 0))
                                 source: win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
-                                        ? "image://compare/%1/%2".arg(win.showDifference ? "difference" : "target")
+                                        ? "image://compare/%1/%2".arg(win.showDifference && !win.flicker ? "difference" : "target")
                                                                  .arg(backend.compareRevision)
                                         : ""
+                                altSource: win.flicker && win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
+                                           ? "image://compare/reference/%1".arg(backend.compareRevision) : ""
+                                showAlt: win.flicker && win.flickerOnReference
                                 pictureWidth: backend.compareWidth * win.zoomNow / win.displayScale
                                 pictureHeight: backend.compareHeight * win.zoomNow / win.displayScale
                                 smoothPicture: win.zoomNow < 1
@@ -771,7 +802,7 @@ ApplicationWindow {
                                     font.pixelSize: 12
                                 }
                                 Repeater {
-                                    model: win.showDifference ? [
+                                    model: win.showDifference && !win.flicker ? [
                                         { color: "#595959", text: qsTr("Unchanged") },
                                         { color: "#ffdc28", text: qsTr("A little different") },
                                         { color: "#ff2814", text: qsTr("Very different") },
@@ -1056,6 +1087,7 @@ ApplicationWindow {
                     { keys: "Space", action: qsTr("Show the selected screen pixel for pixel, or go back") },
                     { keys: "C", action: qsTr("Compare the selected screen with the reference, or go back") },
                     { keys: "D", action: qsTr("In Compare, switch between the difference and the picture") },
+                    { keys: "X", action: qsTr("In Compare, flicker between the two screens in place") },
                     { keys: "V", action: qsTr("Fit, display and screen settings") },
                     { keys: "H", action: qsTr("Hide or show the top bar") },
                     { keys: "+ −", action: qsTr("Bigger or smaller screens, or zoom") },

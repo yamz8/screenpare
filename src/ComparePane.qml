@@ -20,6 +20,13 @@ Item {
     required property real displayScale
     // The other side, which follows this one's scrolling, and it this one's.
     property var partner: null
+    // A second picture to show in the first's place, loaded alongside it so
+    // switching between them is instant.
+    property string altSource: ""
+    property bool showAlt: false
+    // Whether every picture asked for is in.
+    readonly property bool ready: picture.status === Image.Ready
+                                  && (altSource === "" || altPicture.status === Image.Ready)
     readonly property alias view: flick
 
     function snap(value) {
@@ -103,8 +110,24 @@ Item {
                 // The size to load at is in the address, never in sourceSize:
                 // changing sourceSize while a picture loads stalls Qt's loader
                 // for good, and the pane stays black.
+                visible: !altPicture.visible
                 source: pane.source === "" ? ""
                         : "%1/%2x%3".arg(pane.source).arg(pane.loadSize.width).arg(pane.loadSize.height)
+            }
+            Image {
+                id: altPicture
+                objectName: "altPicture"
+                width: picture.width
+                height: picture.height
+                x: picture.x
+                y: picture.y
+                visible: pane.showAlt && status === Image.Ready
+                asynchronous: true
+                cache: false
+                smooth: pane.smoothPicture
+                mipmap: pane.smoothPicture
+                source: pane.altSource === "" ? ""
+                        : "%1/%2x%3".arg(pane.altSource).arg(pane.loadSize.width).arg(pane.loadSize.height)
             }
         }
     }

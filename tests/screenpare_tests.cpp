@@ -1001,6 +1001,20 @@ private slots:
         QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/target/"));
         QTest::keyClick(window, Qt::Key_D);
         QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/difference/"));
+        // X flickers between the two screens' pictures in the same place,
+        // naming the one that's up, once both are in.
+        QTest::keyClick(window, Qt::Key_X);
+        QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/target/"));
+        QTRY_VERIFY(item(targetPane, "altPicture")->property("source").toString().startsWith("image://compare/reference/"));
+        QTRY_VERIFY(targetPane->property("ready").toBool());
+        QTRY_COMPARE(item(targetPane, "paneTitle")->property("text").toString(), QString("6K display"));
+        QVERIFY(item(targetPane, "altPicture")->isVisible());
+        QTRY_COMPARE(item(targetPane, "paneTitle")->property("text").toString(), QString("Laptop"));
+        QVERIFY(item(targetPane, "picture")->isVisible());
+        // D leaves the flicker for the difference.
+        QTest::keyClick(window, Qt::Key_D);
+        QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/difference/"));
+        QTRY_COMPARE(item(targetPane, "altPicture")->property("source").toString(), QString());
         QTest::keyClick(window, Qt::Key_1);
         QCOMPARE(item(window->contentItem(), "compareZoom")->property("text").toString(), QString("Zoom 100%"));
         // 100% opens on the middle, and both sides scroll together.
