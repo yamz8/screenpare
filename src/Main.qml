@@ -43,21 +43,45 @@ ApplicationWindow {
     // scale up on Wayland, which would make 100% too small.
     readonly property real displayScale: backend.displayScale > 0 ? backend.displayScale : Screen.devicePixelRatio
 
-    // Compare shows the other screen's picture, or where it differs.
-    property bool showDifference: true
-    // Or it flickers between the two screens' pictures in place, which shows
-    // what changes as movement, and the eye is quick to catch movement.
-    property bool flicker: false
+    // What Compare shows beside the reference: where the other screen
+    // differs ("difference"), its "picture", a "flicker" between the two in
+    // place, which shows what changes as movement, and the eye is quick to
+    // catch movement, or a "swipe": one picture across the window, the
+    // reference's left of a divider and the other screen's right of it.
+    property string show: "difference"
+    // The still view (difference or picture) to go back to from the others.
+    property string still: "difference"
+    onShowChanged: {
+        if (show === "difference" || show === "picture")
+            still = show
+        // The swipe is wider, so the spots found for the old view no longer fit.
+        forgetSpots()
+    }
+    readonly property bool showDifference: show === "difference"
+    readonly property bool flicker: show === "flicker"
+    readonly property bool swipe: show === "swipe"
+    // Flicker and swipe toggle, back to the still view.
+    function toggleShow(view) {
+        show = show === view ? still : view
+    }
+    // From the flicker or the swipe, it goes to the difference.
+    function toggleDifference() {
+        show = show === "difference" ? "picture" : "difference"
+    }
     // Which picture the flicker is on: the reference's, or the other screen's.
     property bool flickerOnReference: false
-    // From the flicker, it goes to the difference.
+    // Where the swipe's divider is, 0 to 1 across the view.
+    property real swipeAt: 0.5
+    // The view Compare zooms and scrolls by: the reference's, or in the
+    // swipe, the one pane there is.
+    readonly property var compareView: swipe ? targetPane.view : referencePane.view
     // The places it differs most, worst first, found for the view at 100%
     // when W is first pressed (null till then), and the one in view.
     property var spots: null
     property int spot: -1
     function worstSpot() {
         if (spots === null)
-            spots = backend.worstSpots(referencePane.view.width * displayScale, referencePane.view.height * displayScale)
+            spots = backend.worstSpots(compareView.width * displayScale, compareView.height * displayScale)
         if (spots.length === 0)
             return
         spot = (spot + 1) % spots.length
@@ -66,7 +90,7 @@ ApplicationWindow {
     }
     function goToSpot() {
         if (spots && spot >= 0 && spot < spots.length)
-            referencePane.view.centerOnPicture(spots[spot].x, spots[spot].y)
+            compareView.centerOnPicture(spots[spot].x, spots[spot].y)
     }
     function forgetSpots() {
         spots = null
@@ -74,10 +98,6 @@ ApplicationWindow {
     }
     readonly property int compareRevision: backend.compareRevision
     onCompareRevisionChanged: forgetSpots()
-    function toggleDifference() {
-        showDifference = flicker || !showDifference
-        flicker = false
-    }
     // The bar along the top, hidden with H for the whole window.
     property bool toolbarShown: true
     // The size to load a comparison picture at: halved for every halving of
@@ -94,17 +114,17 @@ ApplicationWindow {
     property bool compareFitted: true
     // Until the panes are laid out they have no room, which would make the
     // fit nonsense (negative), so it waits at 100% for them.
-    readonly property real compareFitZoom: backend.compareWidth > 0 && referencePane.view.width > 32
-                                           && referencePane.view.height > 32
-        ? Math.min((referencePane.view.width - 16) / backend.compareWidth,
-                   (referencePane.view.height - 16) / backend.compareHeight) * displayScale
+    readonly property real compareFitZoom: backend.compareWidth > 0 && compareView.width > 32
+                                           && compareView.height > 32
+        ? Math.min((compareView.width - 16) / backend.compareWidth,
+                   (compareView.height - 16) / backend.compareHeight) * displayScale
         : 1
     // Compare asks for its pictures once its panes have their size, so the
     // first picture is already the right one.
     readonly property bool compareLaidOut: referencePane.view.width > 32 && referencePane.view.height > 32
     // The zoom in effect: in the pixel view, or in Compare.
     readonly property real zoomNow: mode === 2 && compareFitted ? compareFitZoom : zoom
-    readonly property var activeView: mode === 2 ? referencePane.view : detailView
+    readonly property var activeView: mode === 2 ? compareView : detailView
     function screenById(id) {
         return backend.screens.find(s => s.id === id) || null
     }
@@ -271,7 +291,8 @@ ApplicationWindow {
     Shortcut { sequence: "H"; onActivated: win.toolbarShown = !win.toolbarShown }
     Shortcut { sequence: "V"; onActivated: viewMenu.opened ? viewMenu.close() : viewMenu.open() }
     Shortcut { sequence: "D"; enabled: win.mode === 2; onActivated: win.toggleDifference() }
-    Shortcut { sequence: "X"; enabled: win.mode === 2; onActivated: win.flicker = !win.flicker }
+    Shortcut { sequence: "X"; enabled: win.mode === 2; onActivated: win.toggleShow("flicker") }
+    Shortcut { sequence: "S"; enabled: win.mode === 2; onActivated: win.toggleShow("swipe") }
     Shortcut { sequence: "W"; enabled: win.mode === 2 && backend.compareWidth > 0; onActivated: win.worstSpot() }
     // Twice a second, about as fast as the eye still tells the two apart, and
     // only once both pictures are in, so neither side ever flashes black.
@@ -316,8 +337,8 @@ ApplicationWindow {
     // the middle, as the pixel view does.
     readonly property int compareWidth: backend.compareWidth
     readonly property int compareHeight: backend.compareHeight
-    onCompareWidthChanged: if (mode === 2) Qt.callLater(referencePane.view.centerOn, 0.5, 0.5)
-    onCompareHeightChanged: if (mode === 2) Qt.callLater(referencePane.view.centerOn, 0.5, 0.5)
+    onCompareWidthChanged: if (mode === 2) Qt.callLater(compareView.centerOn, 0.5, 0.5)
+    onCompareHeightChanged: if (mode === 2) Qt.callLater(compareView.centerOn, 0.5, 0.5)
 
     onModeChanged: {
         backend.comparing = mode === 2
@@ -442,17 +463,14 @@ ApplicationWindow {
                         onActivated: index => backend.compareTarget = backend.screens[index].id
                     }
                     Segmented {
-                        Layout.preferredWidth: 260
+                        readonly property var views: ["difference", "picture", "flicker", "swipe"]
+                        Layout.preferredWidth: 340
                         Layout.leftMargin: 4
                         visible: win.mode === 2 && backend.hasMedia
                         namePrefix: "show"
-                        labels: [qsTr("Difference"), qsTr("Picture"), qsTr("Flicker")]
-                        current: win.flicker ? 2 : win.showDifference ? 0 : 1
-                        onPicked: index => {
-                            win.flicker = index === 2
-                            if (index < 2)
-                                win.showDifference = index === 0
-                        }
+                        labels: [qsTr("Difference"), qsTr("Picture"), qsTr("Flicker"), qsTr("Swipe")]
+                        current: views.indexOf(win.show)
+                        onPicked: index => win.show = views[index]
                     }
                     ToolButton {
                         id: viewButton
@@ -759,6 +777,8 @@ ApplicationWindow {
                             ComparePane {
                                 id: referencePane
                                 objectName: "referencePane"
+                                // The swipe has the window to itself.
+                                visible: !win.swipe
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 Layout.preferredWidth: 1
@@ -777,6 +797,7 @@ ApplicationWindow {
                             Rectangle {
                                 Layout.fillHeight: true
                                 Layout.preferredWidth: 1
+                                visible: !win.swipe
                                 color: theme.colors.selection || win.muted
                             }
                             ComparePane {
@@ -790,16 +811,22 @@ ApplicationWindow {
                                 // picture is up.
                                 readonly property var showing: win.flicker && win.flickerOnReference
                                                                ? win.referenceScreen : win.targetScreen
-                                caption: win.flicker ? qsTr("Flicker") : win.showDifference ? qsTr("Difference") : qsTr("Picture")
+                                caption: win.flicker ? qsTr("Flicker") : win.swipe ? qsTr("Swipe")
+                                         : win.showDifference ? qsTr("Difference") : qsTr("Picture")
                                 title: win.screenName(showing)
                                 details: win.specs(showing) + " · " + qsTr("%1 cm away").arg(win.number(showing ? showing.distance : 0, 0))
                                 source: win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
                                         ? "image://compare/%1/%2".arg(win.showDifference && !win.flicker ? "difference" : "target")
                                                                  .arg(backend.compareRevision)
                                         : ""
-                                altSource: win.flicker && win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
+                                altSource: (win.flicker || win.swipe) && win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
                                            ? "image://compare/reference/%1".arg(backend.compareRevision) : ""
                                 showAlt: win.flicker && win.flickerOnReference
+                                swipe: win.swipe
+                                swipeAt: win.swipeAt
+                                onSwiped: at => win.swipeAt = at
+                                altName: win.screenName(win.referenceScreen)
+                                name: win.screenName(win.targetScreen)
                                 pictureWidth: backend.compareWidth * win.zoomNow / win.displayScale
                                 pictureHeight: backend.compareHeight * win.zoomNow / win.displayScale
                                 smoothPicture: win.zoomNow < 1
@@ -846,7 +873,7 @@ ApplicationWindow {
                                     font.pixelSize: 12
                                 }
                                 Repeater {
-                                    model: win.showDifference && !win.flicker ? [
+                                    model: win.showDifference ? [
                                         { color: "#595959", text: qsTr("Unchanged") },
                                         { color: "#ffdc28", text: qsTr("A little different") },
                                         { color: "#ff2814", text: qsTr("Very different") },
@@ -1132,6 +1159,7 @@ ApplicationWindow {
                     { keys: "C", action: qsTr("Compare the selected screen with the reference, or go back") },
                     { keys: "D", action: qsTr("In Compare, switch between the difference and the picture") },
                     { keys: "X", action: qsTr("In Compare, flicker between the two screens in place") },
+                    { keys: "S", action: qsTr("In Compare, swipe a divider between the two screens") },
                     { keys: "W", action: qsTr("In Compare, go to where it differs most, then the next") },
                     { keys: "V", action: qsTr("Fit, display and screen settings") },
                     { keys: "H", action: qsTr("Hide or show the top bar") },

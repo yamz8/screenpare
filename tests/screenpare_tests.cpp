@@ -1041,6 +1041,28 @@ private slots:
         QTest::keyClick(window, Qt::Key_D);
         QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/difference/"));
         QTRY_COMPARE(item(targetPane, "altPicture")->property("source").toString(), QString());
+        // S swipes: the other screen's pane takes the window, the reference's
+        // picture left of a divider that dragging moves.
+        QTest::keyClick(window, Qt::Key_S);
+        QTRY_VERIFY(!referencePane->isVisible());
+        QTRY_VERIFY(item(targetPane, "altPicture")->property("source").toString().startsWith("image://compare/reference/"));
+        QVERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/target/"));
+        QTRY_VERIFY(targetPane->property("ready").toBool());
+        QVERIFY(item(targetPane, "altPicture")->isVisible() && item(targetPane, "picture")->isVisible());
+        QVERIFY(item(targetPane, "divider")->isVisible());
+        QTRY_VERIFY(targetPane->width() > window->width() * 0.9);
+        auto *handle = item(targetPane, "dividerHandle");
+        const QPoint grab = handle->mapToScene(QPointF(handle->width() / 2, handle->height() / 2)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, {}, grab);
+        for (int step = 1; step <= 5; ++step)
+            QTest::mouseMove(window, grab - QPoint(step * 40, 0));
+        QTest::mouseRelease(window, Qt::LeftButton, {}, grab - QPoint(200, 0));
+        QVERIFY2(window->property("swipeAt").toReal() < 0.45, qPrintable(QString::number(window->property("swipeAt").toReal())));
+        // S again goes back to the difference, both panes again.
+        QTest::keyClick(window, Qt::Key_S);
+        QTRY_VERIFY(referencePane->isVisible());
+        QTRY_VERIFY(item(targetPane, "picture")->property("source").toString().startsWith("image://compare/difference/"));
+        QVERIFY(!item(targetPane, "divider")->isVisible());
         QTest::keyClick(window, Qt::Key_1);
         QCOMPARE(item(window->contentItem(), "compareZoom")->property("text").toString(), QString("Zoom 100%"));
         // 100% opens on the middle, and both sides scroll together.

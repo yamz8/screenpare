@@ -24,6 +24,13 @@ Item {
     // switching between them is instant.
     property string altSource: ""
     property bool showAlt: false
+    // Or the second picture shown left of a divider, swipeAt (0 to 1) across
+    // the view, which dragging moves; each side named.
+    property bool swipe: false
+    property real swipeAt: 0.5
+    property string name: ""
+    property string altName: ""
+    signal swiped(real at)
     // Whether every picture asked for is in.
     readonly property bool ready: picture.status === Image.Ready
                                   && (altSource === "" || altPicture.status === Image.Ready)
@@ -68,6 +75,68 @@ Item {
 
         Flickable {
             id: flick
+
+            // The swipe's divider, over the view rather than in what scrolls,
+            // and the screens on each side of it.
+            Item {
+                id: divider
+                objectName: "divider"
+                parent: flick
+                visible: pane.swipe
+                anchors.fill: parent
+                z: 2
+                readonly property real at: pane.snap(pane.swipeAt * width)
+                Rectangle {
+                    x: divider.at - 1
+                    width: 2
+                    height: parent.height
+                    color: theme.accent
+                }
+                Rectangle {
+                    x: divider.at - width / 2
+                    y: (parent.height - height) / 2
+                    width: 28
+                    height: 28
+                    radius: 14
+                    color: theme.accent
+                    Label {
+                        anchors.centerIn: parent
+                        text: "‹›"
+                        color: theme.background
+                        font.bold: true
+                    }
+                }
+                Repeater {
+                    model: [{ text: pane.altName, left: true }, { text: pane.name, left: false }]
+                    delegate: Label {
+                        required property var modelData
+                        x: modelData.left ? divider.at - width - 10 : divider.at + 10
+                        y: 10
+                        visible: modelData.left ? x > 4 : x + width < divider.width - 4
+                        text: modelData.text
+                        font.pixelSize: 12
+                        font.bold: true
+                        color: "white"
+                        padding: 4
+                        leftPadding: 8
+                        rightPadding: 8
+                        background: Rectangle { color: Qt.rgba(0, 0, 0, 0.6); radius: 4 }
+                    }
+                }
+                // The handle is the whole line, a little wider to grab.
+                MouseArea {
+                    objectName: "dividerHandle"
+                    x: divider.at - 12
+                    width: 24
+                    height: parent.height
+                    cursorShape: Qt.SplitHCursor
+                    preventStealing: true
+                    onPositionChanged: mouse => {
+                        if (pressed)
+                            pane.swiped(Math.max(0, Math.min(1, mapToItem(divider, mouse.x, 0).x / divider.width)))
+                    }
+                }
+            }
             objectName: "view"
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -115,24 +184,31 @@ Item {
                 // The size to load at is in the address, never in sourceSize:
                 // changing sourceSize while a picture loads stalls Qt's loader
                 // for good, and the pane stays black.
-                visible: !altPicture.visible
+                visible: !(pane.showAlt && altPicture.status === Image.Ready)
                 source: pane.source === "" ? ""
                         : "%1/%2x%3".arg(pane.source).arg(pane.loadSize.width).arg(pane.loadSize.height)
             }
-            Image {
-                id: altPicture
-                objectName: "altPicture"
-                width: picture.width
-                height: picture.height
+            // Swiping, only what's left of the divider shows.
+            Item {
                 x: picture.x
                 y: picture.y
-                visible: pane.showAlt && status === Image.Ready
-                asynchronous: true
-                cache: false
-                smooth: pane.smoothPicture
-                mipmap: pane.smoothPicture
-                source: pane.altSource === "" ? ""
-                        : "%1/%2x%3".arg(pane.altSource).arg(pane.loadSize.width).arg(pane.loadSize.height)
+                width: pane.swipe ? Math.max(0, Math.min(picture.width, pane.snap(flick.contentX + pane.swipeAt * flick.width) - picture.x))
+                                  : picture.width
+                height: picture.height
+                clip: pane.swipe
+                Image {
+                    id: altPicture
+                    objectName: "altPicture"
+                    width: picture.width
+                    height: picture.height
+                    visible: (pane.showAlt || pane.swipe) && status === Image.Ready
+                    asynchronous: true
+                    cache: false
+                    smooth: pane.smoothPicture
+                    mipmap: pane.smoothPicture
+                    source: pane.altSource === "" ? ""
+                            : "%1/%2x%3".arg(pane.altSource).arg(pane.loadSize.width).arg(pane.loadSize.height)
+                }
             }
         }
     }
