@@ -4,7 +4,8 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 // One screen in the grid: the media as that screen shows it, in the screen's
-// shape, with what it does to the media written underneath.
+// shape, badged with how sharp it looks next to the reference, and named
+// underneath. The rest of what it does to the media is in the pixel view.
 Item {
     id: tile
 
@@ -15,10 +16,12 @@ Item {
     required property bool selected
     // The display's real scale, for rendering tiles sharp.
     required property real displayScale
+    // How it compares with the reference: {kind, ratio}, or empty.
+    property var verdict: ({})
     signal clicked()
     signal activated()
 
-    readonly property real labelWidth: Math.max(frameWidth, 236)
+    readonly property real labelWidth: Math.max(frameWidth, 200)
     implicitWidth: labelWidth
     implicitHeight: frameRect.height + details.implicitHeight + 10
 
@@ -38,8 +41,9 @@ Item {
         width: Math.round(tile.frameWidth) + 2 * border.width
         height: Math.round(tile.frameHeight) + 2 * border.width
         color: "black"
-        border.width: tile.selected ? 3 : 1
-        border.color: tile.selected ? theme.accent : (theme.colors.selection || theme.foreground)
+        border.width: tile.selected ? 2 : 1
+        border.color: tile.selected ? theme.accent
+                      : Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.14)
         radius: Math.min(4, theme.radius)
 
         Image {
@@ -66,6 +70,36 @@ Item {
             visible: running
         }
 
+        // How sharp it looks next to the reference, from its own distance.
+        Rectangle {
+            id: badge
+            objectName: "badge"
+            readonly property string kind: tile.verdict && tile.verdict.kind ? tile.verdict.kind : ""
+            visible: kind !== "" && backend.hasMedia
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: parent.border.width + 6
+            width: badgeText.implicitWidth + 12
+            height: badgeText.implicitHeight + 4
+            radius: Math.min(4, theme.radius + 1)
+            color: kind === "reference" ? Qt.rgba(0.95, 0.96, 0.98, 0.9)
+                 : kind === "same" || kind === "sharper" ? (theme.colors.green || "#9ece6a")
+                 : tile.verdict.ratio < 0.8 ? (theme.colors.red || "#f7768e")
+                 : (theme.colors.yellow || "#e0af68")
+            Label {
+                id: badgeText
+                objectName: "badgeText"
+                anchors.centerIn: parent
+                text: badge.kind === "reference" ? qsTr("Reference")
+                    : badge.kind === "same" ? qsTr("As sharp")
+                    : badge.kind === "sharper" ? qsTr("Sharper")
+                    : tile.percent(tile.verdict.ratio || 0)
+                font.pixelSize: 11
+                font.weight: Font.Bold
+                color: "#16171f"
+            }
+        }
+
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
@@ -77,63 +111,39 @@ Item {
     ColumnLayout {
         id: details
         anchors.top: frameRect.bottom
-        anchors.topMargin: 8
+        anchors.topMargin: 10
         anchors.horizontalCenter: parent.horizontalCenter
         width: tile.labelWidth
-        spacing: 1
+        spacing: 2
 
         Label {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             text: tile.title
-            font.bold: true
+            font.weight: Font.DemiBold
             color: tile.selected ? theme.accent : theme.foreground
             elide: Text.ElideRight
         }
-        Label {
-            Layout.fillWidth: true
-            horizontalAlignment: Text.AlignHCenter
-            text: tile.screen.diagonal > 0
-                  ? qsTr("%1 × %2 · %3″ · %4 ppi").arg(tile.screen.width).arg(tile.screen.height)
-                        .arg(tile.number(tile.screen.diagonal, tile.screen.diagonal % 1 ? 1 : 0))
-                        .arg(tile.number(tile.screen.ppi, 0))
-                  : qsTr("%1 × %2").arg(tile.screen.width).arg(tile.screen.height)
-            font.pixelSize: 12
-            color: theme.colors.dark_foreground || theme.foreground
-            elide: Text.ElideRight
-        }
-        Label {
-            Layout.fillWidth: true
-            horizontalAlignment: Text.AlignHCenter
-            text: qsTr("Looks like %1 × %2 at %3").arg(tile.screen.logicalWidth).arg(tile.screen.logicalHeight)
-                  .arg(tile.percent(tile.screen.scale))
-            font.pixelSize: 12
-            color: theme.colors.dark_foreground || theme.foreground
-            elide: Text.ElideRight
-        }
-        Label {
-            objectName: "magnification"
-            readonly property bool upscaled: tile.screen.magnification > 1.01
-            Layout.fillWidth: true
-            horizontalAlignment: Text.AlignHCenter
-            visible: backend.hasMedia
-            text: upscaled ? qsTr("Media at %1, upscaled").arg(tile.percent(tile.screen.magnification))
-                           : qsTr("Media at %1").arg(tile.percent(tile.screen.magnification))
-            font.pixelSize: 12
-            color: upscaled ? (theme.colors.yellow || theme.accent) : (theme.colors.dark_foreground || theme.foreground)
-            elide: Text.ElideRight
-        }
-        Label {
-            readonly property real lost: backend.fitMode === 0 ? tile.screen.bars
-                                         : backend.fitMode === 1 ? tile.screen.cropped : 0
-            Layout.fillWidth: true
-            horizontalAlignment: Text.AlignHCenter
-            visible: backend.hasMedia && lost > 0.005
-            text: backend.fitMode === 0 ? qsTr("Bars cover %1 of the screen").arg(tile.percent(lost))
-                                        : qsTr("Crops %1 of the media").arg(tile.percent(lost))
-            font.pixelSize: 12
-            color: theme.colors.dark_foreground || theme.foreground
-            elide: Text.ElideRight
+        Row {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: tile.labelWidth
+            spacing: 6
+            Label {
+                text: tile.screen.diagonal > 0
+                      ? qsTr("%1 × %2 · %3″").arg(tile.screen.width).arg(tile.screen.height)
+                            .arg(tile.number(tile.screen.diagonal, tile.screen.diagonal % 1 ? 1 : 0))
+                      : qsTr("%1 × %2").arg(tile.screen.width).arg(tile.screen.height)
+                font.pixelSize: 12
+                color: theme.colors.dark_foreground || theme.foreground
+            }
+            // Only worth a word when the file is blown up past its pixels.
+            Label {
+                objectName: "magnification"
+                visible: backend.hasMedia && tile.screen.magnification > 1.01
+                text: qsTr("upscaled %1").arg(tile.percent(tile.screen.magnification))
+                font.pixelSize: 12
+                color: theme.colors.yellow || theme.accent
+            }
         }
     }
 }

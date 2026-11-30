@@ -4,7 +4,15 @@
         <file alias="ScreenTile.qml">ScreenTile.qml</file>
         <file alias="ComparePane.qml">ComparePane.qml</file>
         <file alias="Segmented.qml">Segmented.qml</file>
+        <file alias="IconButton.qml">IconButton.qml</file>
+        <file alias="ScreenPicker.qml">ScreenPicker.qml</file>
         <file alias="screenpare.svg">../share/screenpare.svg</file>
+        <file alias="icons/open.svg">icons/open.svg</file>
+        <file alias="icons/sliders.svg">icons/sliders.svg</file>
+        <file alias="icons/swap.svg">icons/swap.svg</file>
+        <file alias="icons/target.svg">icons/target.svg</file>
+        <file alias="icons/fit.svg">icons/fit.svg</file>
+        <file alias="icons/back.svg">icons/back.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
     </qresource>

@@ -68,6 +68,9 @@ class Backend : public QObject {
     // their "sharpness", "screen" and "media" in pixels per degree, "width"
     // in degrees, "limit" (eye, screen or file) and "distance" in cm.
     Q_PROPERTY(QVariantMap verdict READ verdict NOTIFY verdictChanged)
+    // Every screen's verdict against the reference, by id: {kind (same,
+    // softer, sharper or reference), ratio}, for the grid's badges.
+    Q_PROPERTY(QVariantMap verdicts READ verdicts NOTIFY verdictChanged)
 
 public:
     explicit Backend(FilePicker *picker = nullptr, std::shared_ptr<RenderState> state = {},
@@ -146,6 +149,7 @@ public:
     double onlyReference() const { return m_comparison.onlyReference; }
     double onlyTarget() const { return m_comparison.onlyTarget; }
     QVariantMap verdict() const;
+    QVariantMap verdicts() const;
 
 signals:
     void mediaChanged();

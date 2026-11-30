@@ -146,6 +146,25 @@ void Backend::setDistance(const QString &id, double distance) {
     emit screensChanged();
 }
 
+QVariantMap Backend::verdicts() const {
+    QVariantMap all;
+    const int reference = screenIndex(compareReference());
+    if (m_media.isNull() || reference < 0)
+        return all;
+    for (const ScreenPreset &screen : m_screens) {
+        if (screen.id == m_screens[reference].id) {
+            all.insert(screen.id, QVariantMap{{"kind", "reference"}, {"ratio", 1.0}});
+            continue;
+        }
+        const Verdict v = Vision::judge(m_media.size(), m_screens[reference], screen, m_mode);
+        all.insert(screen.id, QVariantMap{
+                                  {"kind", v.kind == Verdict::Same ? "same" : v.kind == Verdict::Softer ? "softer" : "sharper"},
+                                  {"ratio", v.ratio},
+                              });
+    }
+    return all;
+}
+
 QVariantMap Backend::verdict() const {
     const int reference = screenIndex(compareReference()), target = screenIndex(compareTarget());
     if (m_media.isNull() || reference < 0 || target < 0)

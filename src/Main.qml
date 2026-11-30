@@ -20,6 +20,7 @@ ApplicationWindow {
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property color muted: theme.colors.dark_foreground || theme.foreground
+    readonly property color line: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.12)
     readonly property color panel: theme.colors.lighter_background || Qt.darker(theme.background, theme.light ? 1.04 : 0.8)
 
     // 0 is the grid of every screen; 1 is the selected screen at its own
@@ -133,6 +134,27 @@ ApplicationWindow {
     function percent(value) {
         return qsTr("%1%").arg(number(value * 100, 0))
     }
+    // Resolution and distance, for the label on a picture.
+    function shortSpecs(s) {
+        if (!s)
+            return ""
+        return qsTr("%1 × %2 · %3 cm").arg(s.width).arg(s.height).arg(number(s.distance, 0))
+    }
+    // Everything a screen does to the media, in one line.
+    function screenFacts(s) {
+        if (!s)
+            return ""
+        const parts = [specs(s), qsTr("looks like %1 × %2 at %3").arg(s.logicalWidth).arg(s.logicalHeight).arg(percent(s.scale))]
+        if (backend.hasMedia) {
+            parts.push(s.magnification > 1.01 ? qsTr("media upscaled to %1").arg(percent(s.magnification))
+                                              : qsTr("media at %1").arg(percent(s.magnification)))
+            const lost = backend.fitMode === 0 ? s.bars : backend.fitMode === 1 ? s.cropped : 0
+            if (lost > 0.005)
+                parts.push(backend.fitMode === 0 ? qsTr("bars cover %1").arg(percent(lost))
+                                                 : qsTr("crops %1 of the media").arg(percent(lost)))
+        }
+        return parts.join(" · ")
+    }
     function specs(s) {
         if (!s)
             return ""
@@ -142,7 +164,8 @@ ApplicationWindow {
                : qsTr("%1 × %2").arg(s.width).arg(s.height)
     }
     // The verdict in words: how the screen compared with looks next to the
-    // reference, to the eye, each from its own distance.
+    // reference, to the eye, each from its own distance. The share is in
+    // color: the accent, or the theme's warning color once it's well short.
     function verdictText() {
         const v = backend.verdict
         if (!v.kind)
@@ -153,31 +176,53 @@ ApplicationWindow {
             return qsTr("%1 looks as sharp as %2 from %3 cm").arg(a).arg(b).arg(cm)
         if (v.kind === "sharper")
             return qsTr("%1 looks sharper than %2 from %3 cm").arg(a).arg(b).arg(cm)
-        return qsTr("%1 looks %2 as sharp as %3 from %4 cm").arg(a).arg(percent(v.ratio)).arg(b).arg(cm)
+        const tint = v.ratio < 0.8 ? (theme.colors.yellow || theme.accent) : theme.accent
+        return qsTr("%1 looks %2 as sharp as %3 from %4 cm").arg(a)
+                   .arg("<font color=\"%1\">%2</font>".arg(tint).arg(percent(v.ratio))).arg(b).arg(cm)
     }
-    // Why, in pixels per degree of view.
-    function verdictReason() {
+    // Under it, in plain words: from how far they'd look the same, and what
+    // differs up close.
+    function verdictLine() {
+        const v = backend.verdict
+        if (!v.kind)
+            return ""
+        const t = v.target, r = v.reference
+        const parts = []
+        if (v.kind === "softer")
+            parts.push(qsTr("From %1 cm away it looks the same").arg(number(Math.ceil(v.sameFrom), 0)))
+        else if (v.kind === "sharper")
+            parts.push(qsTr("It shows the eye more detail from there"))
+        else if (t.limit === "eye" && r.limit === "eye")
+            parts.push(qsTr("Both are past what 20/20 eyes can see"))
+        else if (t.limit === "file" || r.limit === "file")
+            parts.push(qsTr("The file has no more detail for either to show"))
+        else
+            parts.push(qsTr("Both show the eye about the same detail"))
+        if (backend.compareWidth > 0)
+            parts.push(qsTr("%1 of the picture differs up close").arg(percent(backend.differs)))
+        if (backend.onlyReference > 0.005)
+            parts.push(qsTr("it crops %1 of the picture").arg(percent(backend.onlyReference)))
+        if (backend.onlyTarget > 0.005)
+            parts.push(qsTr("the reference crops %1").arg(percent(backend.onlyTarget)))
+        if (backend.adjusted)
+            parts.push(qsTr("display settings on"))
+        return parts.join(" · ")
+    }
+    // The arithmetic, in pixels per degree of view, for the tooltip.
+    function verdictWhy() {
         const v = backend.verdict
         if (!v.kind)
             return ""
         const a = screenName(targetScreen), b = screenName(referenceScreen)
         const t = v.target, r = v.reference
-        if (v.kind === "same") {
-            if (t.limit === "eye" && r.limit === "eye")
-                return qsTr("Both are past what 20/20 eyes see, about 60 pixels per degree of view.")
-            if (t.limit === "file" || r.limit === "file")
-                return qsTr("The file has no more detail for %1 to show.").arg(t.sharpness > r.sharpness ? a : b)
-            return qsTr("Both give the eye about %1 pixels per degree of view.").arg(number(t.sharpness, 0))
-        }
-        if (v.kind === "softer") {
-            const reason = t.limit === "file"
-                ? qsTr("%1 blows the file up to %2 pixels per degree of view at %3 cm; %4 gives the eye %5.")
-                : qsTr("%1 gives %2 pixels per degree of view at %3 cm; %4 gives the eye %5.")
-            return reason.arg(a).arg(number(t.sharpness, 0)).arg(number(t.distance, 0)).arg(b).arg(number(r.sharpness, 0))
-                   + " " + qsTr("From %1 cm it looks as sharp.").arg(number(Math.ceil(v.sameFrom), 0))
-        }
-        return qsTr("%1 gives the eye %2 pixels per degree of view at %3 cm; %4 gives %5.")
-                   .arg(a).arg(number(t.sharpness, 0)).arg(number(t.distance, 0)).arg(b).arg(number(r.sharpness, 0))
+        const reason = t.limit === "file" && v.kind === "softer"
+            ? qsTr("%1 blows the file up to %2 pixels per degree of view at %3 cm; %4 gives the eye %5.")
+            : qsTr("%1 gives %2 pixels per degree of view at %3 cm; %4 gives the eye %5.")
+        const eye = qsTr("20/20 eyes see about 60.")
+        const kept = backend.compareWidth > 0
+            ? " " + qsTr("Pixel for pixel, it keeps %1 of the fine detail.").arg(percent(backend.detailKept)) : ""
+        return reason.arg(a).arg(number(t.sharpness, 0)).arg(number(t.distance, 0)).arg(b).arg(number(r.sharpness, 0))
+               + " " + eye + kept
     }
     function compare() {
         // The screen picked in the grid is the one compared with.
@@ -362,8 +407,8 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
-            // One slim bar: the file, what's compared, and a menu for the
-            // rest. H hides it for the whole window.
+            // One slim bar: the file, the two screens compared, how they're
+            // shown, and the picture settings. H hides it for the whole window.
             Rectangle {
                 id: toolbar
                 objectName: "toolbar"
@@ -374,111 +419,97 @@ ApplicationWindow {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
-                    spacing: 8
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 6
 
-                    Button {
-                        id: openButton
+                    IconButton {
                         objectName: "openButton"
-                        text: qsTr("Open")
-                        highlighted: true
-                        focusPolicy: Qt.NoFocus
-                        topInset: 0
-                        bottomInset: 0
-                        implicitHeight: 34
-                        Material.roundedScale: theme.radius
+                        iconName: "open"
+                        tip: qsTr("Open an image or a video (O)")
                         onClicked: backend.openDialog()
-                        contentItem: Label {
-                            text: openButton.text
-                            font: openButton.font
-                            color: theme.accentForeground
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
+                    }
+                    IconButton {
+                        objectName: "gridButton"
+                        visible: backend.hasMedia && win.mode !== 0
+                        iconName: "back"
+                        tip: qsTr("Every screen (Esc)")
+                        onClicked: win.mode = 0
                     }
 
-                    ColumnLayout {
+                    // The file, on one line: its name, then its size.
+                    RowLayout {
                         Layout.fillWidth: true
-                        Layout.minimumWidth: 60
+                        Layout.minimumWidth: 80
                         Layout.leftMargin: 4
-                        spacing: 0
+                        spacing: 8
+                        visible: backend.hasMedia
                         Label {
                             objectName: "fileName"
-                            Layout.fillWidth: true
-                            visible: backend.hasMedia
+                            Layout.maximumWidth: 260
                             text: backend.fileName
-                            font.bold: true
+                            font.weight: Font.DemiBold
                             font.pixelSize: 13
                             elide: Text.ElideMiddle
                         }
                         Label {
                             objectName: "mediaSize"
                             Layout.fillWidth: true
-                            visible: backend.hasMedia
                             text: backend.video
-                                  ? qsTr("%1 × %2 · frame at %3 of %4").arg(backend.mediaWidth).arg(backend.mediaHeight)
+                                  ? qsTr("%1 × %2 · %3 of %4").arg(backend.mediaWidth).arg(backend.mediaHeight)
                                         .arg(win.clock(backend.position)).arg(win.clock(backend.duration))
-                                  : qsTr("%1 × %2 pixels").arg(backend.mediaWidth).arg(backend.mediaHeight)
+                                  : qsTr("%1 × %2").arg(backend.mediaWidth).arg(backend.mediaHeight)
                             color: win.muted
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                             elide: Text.ElideRight
                         }
                     }
+                    Item {
+                        Layout.fillWidth: true
+                        visible: !backend.hasMedia
+                    }
 
-                    // What Compare puts side by side.
-                    ComboBox {
+                    // What Compare puts side by side, read as one phrase.
+                    ScreenPicker {
                         objectName: "referenceBox"
-                        Layout.preferredWidth: 168
                         visible: win.mode === 2 && backend.hasMedia
-                        flat: true
-                        focusPolicy: Qt.NoFocus
-                        implicitHeight: 36
-                        topInset: 0
-                        bottomInset: 0
-                        font.pixelSize: 13
-                        Material.roundedScale: theme.radius
                         model: backend.screens.map(s => win.screenName(s))
                         currentIndex: backend.screens.findIndex(s => s.id === backend.compareReference)
                         onActivated: index => backend.compareReference = backend.screens[index].id
                     }
-                    Label {
+                    IconButton {
+                        objectName: "swapButton"
                         visible: win.mode === 2 && backend.hasMedia
-                        text: qsTr("vs")
-                        color: win.muted
+                        iconName: "swap"
+                        small: true
+                        tip: qsTr("Swap the two screens")
+                        // Picking the other screen as the reference swaps them.
+                        onClicked: backend.compareReference = backend.compareTarget
                     }
-                    ComboBox {
+                    ScreenPicker {
                         objectName: "targetBox"
-                        Layout.preferredWidth: 168
                         visible: win.mode === 2 && backend.hasMedia
-                        flat: true
-                        focusPolicy: Qt.NoFocus
-                        implicitHeight: 36
-                        topInset: 0
-                        bottomInset: 0
-                        font.pixelSize: 13
-                        Material.roundedScale: theme.radius
                         model: backend.screens.map(s => win.screenName(s))
                         currentIndex: backend.screens.findIndex(s => s.id === backend.compareTarget)
                         onActivated: index => backend.compareTarget = backend.screens[index].id
                     }
                     Segmented {
                         readonly property var views: ["difference", "picture", "flicker", "swipe"]
-                        Layout.preferredWidth: 340
-                        Layout.leftMargin: 4
+                        Layout.leftMargin: 10
+                        Layout.preferredHeight: 34
                         visible: win.mode === 2 && backend.hasMedia
                         namePrefix: "show"
                         labels: [qsTr("Difference"), qsTr("Picture"), qsTr("Flicker"), qsTr("Swipe")]
                         current: views.indexOf(win.show)
                         onPicked: index => win.show = views[index]
                     }
-                    ToolButton {
+                    IconButton {
                         id: viewButton
                         objectName: "viewButton"
-                        text: "⚙"
-                        font.pixelSize: 18
-                        focusPolicy: Qt.NoFocus
-                        Material.roundedScale: theme.radius
+                        Layout.leftMargin: 4
+                        iconName: "sliders"
+                        tip: qsTr("Fit, distance and display settings (V)")
+                        onClicked: viewMenu.opened ? viewMenu.close() : viewMenu.open()
                         // Marks settings that are changing the picture.
                         Rectangle {
                             visible: backend.adjusted || backend.fitMode !== 0
@@ -488,11 +519,8 @@ ApplicationWindow {
                             color: theme.accent
                             anchors.right: parent.right
                             anchors.top: parent.top
-                            anchors.margins: 8
+                            anchors.margins: 5
                         }
-                        onClicked: viewMenu.opened ? viewMenu.close() : viewMenu.open()
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("View settings (V)")
                     }
                 }
             }
@@ -520,8 +548,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 1
                 visible: win.toolbarShown
-                color: theme.colors.selection || win.muted
-                opacity: 0.5
+                color: win.line
             }
 
             StackLayout {
@@ -552,6 +579,25 @@ ApplicationWindow {
                             text: qsTr("or press O to open one, and see it on a phone, laptops, monitors and a television side by side.")
                             color: win.muted
                         }
+                        Button {
+                            id: emptyOpen
+                            objectName: "emptyOpen"
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.topMargin: 8
+                            visible: !backend.busy
+                            text: qsTr("Open a file")
+                            highlighted: true
+                            focusPolicy: Qt.NoFocus
+                            Material.roundedScale: theme.radius
+                            onClicked: backend.openDialog()
+                            contentItem: Label {
+                                text: emptyOpen.text
+                                font: emptyOpen.font
+                                color: theme.accentForeground
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                        }
                     }
                 }
 
@@ -570,10 +616,10 @@ ApplicationWindow {
 
                         Flow {
                             id: flow
-                            x: 24
-                            y: 24
-                            width: grid.width - 48
-                            spacing: 28
+                            x: 28
+                            y: 28
+                            width: grid.width - 56
+                            spacing: 32
 
                             Repeater {
                                 model: win.shown
@@ -587,6 +633,7 @@ ApplicationWindow {
                                     frameHeight: win.frameSize(modelData).height
                                     selected: win.selected === index
                                     displayScale: win.displayScale
+                                    verdict: backend.verdicts[modelData.id] || ({})
                                     onClicked: win.selected = index
                                     onActivated: { win.selected = index; win.mode = 1 }
                                 }
@@ -596,7 +643,7 @@ ApplicationWindow {
                     Label {
                         anchors.centerIn: parent
                         visible: win.shown.length === 0
-                        text: qsTr("Pick at least one screen on the left")
+                        text: qsTr("Turn on a screen under the settings")
                         color: win.muted
                     }
                 }
@@ -608,37 +655,46 @@ ApplicationWindow {
                         anchors.topMargin: errorBar.visible ? errorBar.height : 0
                         spacing: 0
 
-                        Rectangle {
+                        // The screen, and everything it does to the media.
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 60
-                            color: "transparent"
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 20
-                                anchors.rightMargin: 20
-                                spacing: 16
+                            Layout.leftMargin: 20
+                            Layout.rightMargin: 12
+                            Layout.topMargin: 12
+                            Layout.bottomMargin: 12
+                            spacing: 8
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 3
                                 Label {
                                     objectName: "detailTitle"
+                                    Layout.fillWidth: true
                                     text: win.screenName(win.current)
-                                    font.bold: true
+                                    font.pixelSize: 19
+                                    font.weight: Font.Bold
                                     elide: Text.ElideRight
-                                    Layout.maximumWidth: 260
                                 }
                                 Label {
-                                    text: win.current ? qsTr("%1 × %2").arg(win.current.width).arg(win.current.height) : ""
+                                    objectName: "detailFacts"
+                                    Layout.fillWidth: true
+                                    text: win.screenFacts(win.current)
                                     color: win.muted
-                                }
-                                Item { Layout.fillWidth: true }
-                                Label {
-                                    objectName: "zoom"
-                                    text: qsTr("Zoom %1%").arg(win.number(win.zoom * 100, 0))
-                                    color: win.muted
-                                }
-                                Label {
-                                    text: qsTr("Esc to go back")
-                                    color: win.muted
+                                    font.pixelSize: 13
+                                    elide: Text.ElideRight
                                 }
                             }
+                            IconButton {
+                                objectName: "zoom"
+                                iconName: "fit"
+                                text: win.percent(win.zoom)
+                                tip: qsTr("Fit to the window (0)")
+                                onClicked: win.fitZoom()
+                            }
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 1
+                            color: win.line
                         }
 
                         Flickable {
@@ -692,208 +748,137 @@ ApplicationWindow {
                     }
                 }
 
-                // Two screens side by side, lined up pixel for pixel.
+                // Two screens side by side, lined up pixel for pixel, under
+                // the answer to "would I see the difference?".
                 Item {
                     ColumnLayout {
                         anchors.fill: parent
                         anchors.topMargin: errorBar.visible ? errorBar.height : 0
                         spacing: 0
 
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 60
-                            color: "transparent"
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 20
-                                anchors.rightMargin: 20
-                                spacing: 16
-                                // The answer to "would I see the difference?",
-                                // and why.
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-                                    Label {
-                                        objectName: "verdictLabel"
-                                        Layout.fillWidth: true
-                                        text: win.verdictText()
-                                        font.bold: true
-                                        font.pixelSize: 16
-                                        color: backend.verdict.kind === "softer" && backend.verdict.ratio < 0.8
-                                               ? (theme.colors.yellow || theme.accent) : theme.foreground
-                                        elide: Text.ElideRight
-                                    }
-                                    Label {
-                                        objectName: "verdictReason"
-                                        Layout.fillWidth: true
-                                        text: win.verdictReason()
-                                        color: win.muted
-                                        font.pixelSize: 12
-                                        elide: Text.ElideRight
-                                    }
-                                }
-                                BusyIndicator {
-                                    Layout.preferredWidth: 28
-                                    Layout.preferredHeight: 28
-                                    running: backend.compareBusy
-                                    visible: running
-                                }
-                                Label {
-                                    objectName: "worstSpotLabel"
-                                    visible: win.spots !== null && (win.spot >= 0 || win.spots.length === 0)
-                                    text: win.spots !== null && win.spots.length > 0
-                                          ? qsTr("Worst spot %1 of %2").arg(win.spot + 1).arg(win.spots.length)
-                                          : qsTr("Nothing differs")
-                                    color: win.muted
-                                }
-                                Button {
-                                    objectName: "worstSpotButton"
-                                    text: qsTr("Worst spot")
-                                    flat: true
-                                    focusPolicy: Qt.NoFocus
-                                    enabled: backend.compareWidth > 0
-                                    Material.roundedScale: theme.radius
-                                    onClicked: win.worstSpot()
-                                    ToolTip.visible: hovered
-                                    ToolTip.text: qsTr("Go to where it differs most, then the next (W)")
-                                }
-                                Label {
-                                    objectName: "compareZoom"
-                                    text: qsTr("Zoom %1%").arg(win.number(win.zoomNow * 100, 0))
-                                    color: win.muted
-                                }
-                                Label {
-                                    text: qsTr("Esc for every screen")
-                                    color: win.muted
-                                }
-                            }
-                        }
-
                         RowLayout {
                             Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            spacing: 1
+                            Layout.leftMargin: 20
+                            Layout.rightMargin: 12
+                            Layout.topMargin: 12
+                            Layout.bottomMargin: 12
+                            spacing: 8
 
-                            ComparePane {
-                                id: referencePane
-                                objectName: "referencePane"
-                                // The swipe has the window to itself.
-                                visible: !win.swipe
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                Layout.preferredWidth: 1
-                                partner: targetPane
-                                caption: qsTr("Reference")
-                                title: win.screenName(win.referenceScreen)
-                                details: win.specs(win.referenceScreen) + " · " + qsTr("%1 cm away").arg(win.number(win.referenceScreen ? win.referenceScreen.distance : 0, 0))
-                                source: win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
-                                        ? "image://compare/reference/%1".arg(backend.compareRevision) : ""
-                                pictureWidth: backend.compareWidth * win.zoomNow / win.displayScale
-                                pictureHeight: backend.compareHeight * win.zoomNow / win.displayScale
-                                smoothPicture: win.zoomNow < 1
-                                loadSize: win.compareLoadSize
-                                displayScale: win.displayScale
+                                spacing: 3
+                                Label {
+                                    objectName: "verdictLabel"
+                                    Layout.fillWidth: true
+                                    text: win.verdictText()
+                                    textFormat: Text.StyledText
+                                    font.pixelSize: 19
+                                    font.weight: Font.Bold
+                                    elide: Text.ElideRight
+                                    // The arithmetic behind it, for whoever
+                                    // wants it.
+                                    HoverHandler { id: verdictHover }
+                                    ToolTip.visible: verdictHover.hovered && win.verdictWhy() !== ""
+                                    ToolTip.delay: 300
+                                    ToolTip.text: win.verdictWhy()
+                                }
+                                Label {
+                                    objectName: "verdictReason"
+                                    Layout.fillWidth: true
+                                    text: win.verdictLine()
+                                    color: win.muted
+                                    font.pixelSize: 13
+                                    elide: Text.ElideRight
+                                }
                             }
-                            Rectangle {
-                                Layout.fillHeight: true
-                                Layout.preferredWidth: 1
-                                visible: !win.swipe
-                                color: theme.colors.selection || win.muted
+                            BusyIndicator {
+                                Layout.preferredWidth: 28
+                                Layout.preferredHeight: 28
+                                running: backend.compareBusy
+                                visible: running
                             }
-                            ComparePane {
-                                id: targetPane
-                                objectName: "targetPane"
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                Layout.preferredWidth: 1
-                                partner: referencePane
-                                // Flickering, it names the screen whose
-                                // picture is up.
-                                readonly property var showing: win.flicker && win.flickerOnReference
-                                                               ? win.referenceScreen : win.targetScreen
-                                caption: win.flicker ? qsTr("Flicker") : win.swipe ? qsTr("Swipe")
-                                         : win.showDifference ? qsTr("Difference") : qsTr("Picture")
-                                title: win.screenName(showing)
-                                details: win.specs(showing) + " · " + qsTr("%1 cm away").arg(win.number(showing ? showing.distance : 0, 0))
-                                source: win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
-                                        ? "image://compare/%1/%2".arg(win.showDifference && !win.flicker ? "difference" : "target")
-                                                                 .arg(backend.compareRevision)
-                                        : ""
-                                altSource: (win.flicker || win.swipe) && win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
-                                           ? "image://compare/reference/%1".arg(backend.compareRevision) : ""
-                                showAlt: win.flicker && win.flickerOnReference
-                                swipe: win.swipe
-                                swipeAt: win.swipeAt
-                                onSwiped: at => win.swipeAt = at
-                                altName: win.screenName(win.referenceScreen)
-                                name: win.screenName(win.targetScreen)
-                                pictureWidth: backend.compareWidth * win.zoomNow / win.displayScale
-                                pictureHeight: backend.compareHeight * win.zoomNow / win.displayScale
-                                smoothPicture: win.zoomNow < 1
-                                loadSize: win.compareLoadSize
-                                displayScale: win.displayScale
+                            IconButton {
+                                objectName: "worstSpotButton"
+                                iconName: "target"
+                                text: win.spots !== null && win.spots.length === 0 ? qsTr("Nothing differs")
+                                      : win.spot >= 0 && win.spots ? qsTr("Worst spot %1 of %2").arg(win.spot + 1).arg(win.spots.length)
+                                      : qsTr("Worst spot")
+                                enabled: backend.compareWidth > 0
+                                tip: qsTr("Go to where it differs most, then the next (W)")
+                                onClicked: win.worstSpot()
+                            }
+                            // The zoom, only once it's no longer fitted; a
+                            // click fits it again.
+                            IconButton {
+                                objectName: "compareZoom"
+                                visible: !win.compareFitted
+                                iconName: "fit"
+                                text: win.percent(win.zoomNow)
+                                tip: qsTr("Fit to the window (0)")
+                                onClicked: win.fitZoom()
                             }
                         }
 
-                        // Why they differ, in words.
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: facts.implicitHeight + 20
-                            color: "transparent"
-                            Flow {
-                                id: facts
-                                x: 20
-                                y: 10
-                                width: parent.width - 40
-                                spacing: 20
+                            Layout.fillHeight: true
+                            color: win.line
 
-                                // Up close, pixel for pixel: what the
-                                // difference shows.
-                                Label {
-                                    objectName: "differsLabel"
-                                    text: qsTr("Pixel for pixel, %1 of the picture looks different and %2 of its fine detail is kept")
-                                          .arg(win.percent(backend.differs)).arg(win.percent(backend.detailKept))
-                                    font.pixelSize: 12
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.topMargin: 1
+                                spacing: 1
+
+                                ComparePane {
+                                    id: referencePane
+                                    objectName: "referencePane"
+                                    // The swipe has the window to itself.
+                                    visible: !win.swipe
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    Layout.preferredWidth: 1
+                                    partner: targetPane
+                                    title: win.screenName(win.referenceScreen)
+                                    details: win.shortSpecs(win.referenceScreen)
+                                    source: win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
+                                            ? "image://compare/reference/%1".arg(backend.compareRevision) : ""
+                                    pictureWidth: backend.compareWidth * win.zoomNow / win.displayScale
+                                    pictureHeight: backend.compareHeight * win.zoomNow / win.displayScale
+                                    smoothPicture: win.zoomNow < 1
+                                    loadSize: win.compareLoadSize
+                                    displayScale: win.displayScale
                                 }
-                                Label {
-                                    visible: backend.onlyReference > 0.005
-                                    text: qsTr("%1 crops %2 of what the reference shows").arg(win.screenName(win.targetScreen))
-                                          .arg(win.percent(backend.onlyReference))
-                                    font.pixelSize: 12
-                                }
-                                Label {
-                                    visible: backend.onlyTarget > 0.005
-                                    text: qsTr("The reference crops %1 of what %2 shows").arg(win.percent(backend.onlyTarget))
-                                          .arg(win.screenName(win.targetScreen))
-                                    font.pixelSize: 12
-                                }
-                                Label {
-                                    visible: backend.adjusted
-                                    text: qsTr("Its display settings change brightness or color")
-                                    font.pixelSize: 12
-                                }
-                                Repeater {
-                                    model: win.showDifference ? [
-                                        { color: "#595959", text: qsTr("Unchanged") },
-                                        { color: "#ffdc28", text: qsTr("A little different") },
-                                        { color: "#ff2814", text: qsTr("Very different") },
-                                        { color: "#e628dc", text: qsTr("Shown on only one") }
-                                    ] : []
-                                    delegate: RowLayout {
-                                        required property var modelData
-                                        spacing: 6
-                                        Rectangle {
-                                            Layout.preferredWidth: 12
-                                            Layout.preferredHeight: 12
-                                            radius: Math.min(2, theme.radius)
-                                            color: modelData.color
-                                        }
-                                        Label {
-                                            text: modelData.text
-                                            font.pixelSize: 12
-                                            color: win.muted
-                                        }
-                                    }
+                                ComparePane {
+                                    id: targetPane
+                                    objectName: "targetPane"
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    Layout.preferredWidth: 1
+                                    partner: referencePane
+                                    // Flickering, it names the screen whose
+                                    // picture is up.
+                                    readonly property var showing: win.flicker && win.flickerOnReference
+                                                                   ? win.referenceScreen : win.targetScreen
+                                    title: win.screenName(showing)
+                                    details: win.shortSpecs(showing)
+                                    legend: win.showDifference
+                                    source: win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
+                                            ? "image://compare/%1/%2".arg(win.showDifference ? "difference" : "target")
+                                                                     .arg(backend.compareRevision)
+                                            : ""
+                                    altSource: (win.flicker || win.swipe) && win.mode === 2 && backend.compareWidth > 0 && win.compareLaidOut
+                                               ? "image://compare/reference/%1".arg(backend.compareRevision) : ""
+                                    showAlt: win.flicker && win.flickerOnReference
+                                    swipe: win.swipe
+                                    swipeAt: win.swipeAt
+                                    onSwiped: at => win.swipeAt = at
+                                    altName: win.screenName(win.referenceScreen)
+                                    name: win.screenName(win.targetScreen)
+                                    pictureWidth: backend.compareWidth * win.zoomNow / win.displayScale
+                                    pictureHeight: backend.compareHeight * win.zoomNow / win.displayScale
+                                    smoothPicture: win.zoomNow < 1
+                                    loadSize: win.compareLoadSize
+                                    displayScale: win.displayScale
                                 }
                             }
                         }
@@ -979,8 +964,11 @@ ApplicationWindow {
 
                 Label {
                     text: qsTr("Fit")
-                    font.bold: true
-                    color: theme.accent
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 0.8
+                    font.capitalization: Font.AllUppercase
+                    color: win.muted
                 }
                 Segmented {
                     Layout.fillWidth: true
@@ -994,6 +982,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     visible: win.mode === 0
                     text: qsTr("True physical size")
+                    font.pixelSize: 13
                     checked: win.trueScale
                     focusPolicy: Qt.NoFocus
                     onToggled: win.trueScale = checked
@@ -1004,8 +993,11 @@ ApplicationWindow {
                     visible: win.mode === 2
                     Layout.topMargin: 12
                     text: qsTr("Viewing distance")
-                    font.bold: true
-                    color: theme.accent
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 0.8
+                    font.capitalization: Font.AllUppercase
+                    color: win.muted
                 }
                 Repeater {
                     model: win.mode === 2 ? [win.referenceScreen, win.targetScreen] : []
@@ -1022,6 +1014,7 @@ ApplicationWindow {
                         Slider {
                             objectName: "distance-" + (modelData ? modelData.id : "")
                             Layout.fillWidth: true
+                            Layout.preferredHeight: 30
                             from: Math.log(20)
                             to: Math.log(400)
                             value: Math.log(modelData ? modelData.distance : 60)
@@ -1037,8 +1030,11 @@ ApplicationWindow {
                     Label {
                         Layout.fillWidth: true
                         text: qsTr("Display settings")
-                        font.bold: true
-                        color: theme.accent
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.8
+                        font.capitalization: Font.AllUppercase
+                        color: win.muted
                     }
                     ToolButton {
                         visible: backend.adjusted
@@ -1063,6 +1059,7 @@ ApplicationWindow {
                 }
                 Slider {
                     Layout.fillWidth: true
+                    Layout.preferredHeight: 30
                     from: 0.2
                     to: 1
                     value: backend.brightness
@@ -1075,6 +1072,7 @@ ApplicationWindow {
                 }
                 Slider {
                     Layout.fillWidth: true
+                    Layout.preferredHeight: 30
                     from: 1.6
                     to: 2.8
                     stepSize: 0.1
@@ -1088,6 +1086,7 @@ ApplicationWindow {
                 }
                 Slider {
                     Layout.fillWidth: true
+                    Layout.preferredHeight: 30
                     from: 6500
                     to: 2500
                     stepSize: 100
@@ -1098,6 +1097,7 @@ ApplicationWindow {
                 Switch {
                     Layout.fillWidth: true
                     text: qsTr("Grayscale")
+                    font.pixelSize: 13
                     checked: backend.grayscale
                     focusPolicy: Qt.NoFocus
                     onToggled: backend.grayscale = checked
@@ -1107,8 +1107,11 @@ ApplicationWindow {
                     text: qsTr("Screens")
                     visible: win.mode === 0
                     Layout.topMargin: 12
-                    font.bold: true
-                    color: theme.accent
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 0.8
+                    font.capitalization: Font.AllUppercase
+                    color: win.muted
                 }
                 Repeater {
                     model: backend.screens

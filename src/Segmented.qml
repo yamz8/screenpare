@@ -2,7 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// A row of choices, one of them picked, in less room than radio buttons.
+// A row of choices, one of them picked, in less room than radio buttons: a
+// recessed track with the picked choice raised and underlined in the accent,
+// so it reads as a switch without a block of color shouting over the bar.
 Rectangle {
     id: control
 
@@ -12,16 +14,17 @@ Rectangle {
     property string namePrefix: ""
     signal picked(int index)
 
+    readonly property color tint: theme.foreground
     implicitHeight: 32
-    radius: Math.min(4, theme.radius)
-    color: "transparent"
-    border.color: theme.colors.selection || theme.foreground
-    clip: true
+    implicitWidth: choices.implicitWidth + 6
+    radius: Math.min(6, theme.radius + 2)
+    color: Qt.rgba(tint.r, tint.g, tint.b, theme.light ? 0.06 : 0.05)
 
     RowLayout {
+        id: choices
         anchors.fill: parent
-        anchors.margins: 1
-        spacing: 0
+        anchors.margins: 3
+        spacing: 2
 
         Repeater {
             model: control.labels
@@ -29,25 +32,38 @@ Rectangle {
                 id: choice
                 required property int index
                 required property string modelData
+                readonly property bool on: index === control.current
                 objectName: control.namePrefix + index
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.preferredWidth: 1
-                radius: Math.max(0, control.radius - 1)
-                color: index === control.current ? theme.accent
-                       : hover.hovered ? Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.08)
-                       : "transparent"
+                Layout.preferredWidth: label.implicitWidth + 24
+                radius: Math.min(4, theme.radius)
+                color: on ? (theme.light ? theme.background : Qt.rgba(control.tint.r, control.tint.g, control.tint.b, 0.11))
+                   : hover.hovered ? Qt.rgba(control.tint.r, control.tint.g, control.tint.b, 0.05)
+                   : "transparent"
+                clip: true
 
                 Label {
+                    id: label
                     anchors.fill: parent
-                    anchors.leftMargin: 4
-                    anchors.rightMargin: 4
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
                     text: choice.modelData
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
                     font.pixelSize: 13
-                    color: choice.index === control.current ? theme.accentForeground : theme.foreground
+                    font.weight: choice.on ? Font.DemiBold : Font.Normal
+                    color: choice.on ? theme.foreground : Qt.rgba(control.tint.r, control.tint.g, control.tint.b, 0.72)
+                }
+                Rectangle {
+                    visible: choice.on
+                    anchors.bottom: parent.bottom
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(parent.width - 16, label.contentWidth + 4)
+                    height: 2
+                    radius: 1
+                    color: theme.accent
                 }
                 HoverHandler {
                     id: hover

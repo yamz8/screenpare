@@ -2,14 +2,15 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// One side of Compare: which screen it is, and its picture, which scrolls
-// together with the other side's.
+// One side of Compare: its picture, which scrolls together with the other
+// side's, labelled on the picture itself with which screen it is.
 Item {
     id: pane
 
-    required property string caption
     required property string title
     required property string details
+    // The difference's colors, in a key on the picture.
+    property bool legend: false
     required property string source
     // The picture's size in this window's logical pixels.
     required property real pictureWidth
@@ -35,46 +36,99 @@ Item {
     readonly property bool ready: picture.status === Image.Ready
                                   && (altSource === "" || altPicture.status === Image.Ready)
     readonly property alias view: flick
+    // Where the picture's top-left corner is in the view, so labels sit on
+    // the picture rather than in the empty space around a fitted one.
+    readonly property real pictureLeft: picture.x - flick.contentX
+    readonly property real pictureTop: picture.y - flick.contentY
 
     function snap(value) {
         return Math.round(value * displayScale) / displayScale
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: theme.background
     }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
-        // Which screen, and what this side shows, on one line.
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
-            Layout.topMargin: 8
-            Layout.bottomMargin: 8
-            spacing: 8
-            Label {
-                objectName: "paneTitle"
-                text: pane.title
-                font.bold: true
-                elide: Text.ElideRight
-            }
-            Label {
-                Layout.fillWidth: true
-                text: pane.details
-                color: theme.colors.dark_foreground || theme.foreground
-                font.pixelSize: 12
-                elide: Text.ElideRight
-            }
-            Label {
-                text: pane.caption
-                color: theme.accent
-                font.pixelSize: 12
-                font.bold: true
-            }
-        }
-
         Flickable {
             id: flick
+
+            // Which screen this is, over the view rather than in what
+            // scrolls. The swipe names its two sides at the divider instead.
+            Rectangle {
+                parent: flick
+                z: 2
+                visible: !pane.swipe && pane.title !== ""
+                x: Math.max(12, pane.pictureLeft + 12)
+                y: Math.max(12, pane.pictureTop + 12)
+                width: tagRow.implicitWidth + 18
+                height: tagRow.implicitHeight + 10
+                radius: Math.min(5, theme.radius + 1)
+                color: Qt.rgba(0.04, 0.045, 0.06, 0.74)
+                Row {
+                    id: tagRow
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Label {
+                        objectName: "paneTitle"
+                        text: pane.title
+                        font.pixelSize: 12
+                        font.weight: Font.Bold
+                        color: "white"
+                    }
+                    Label {
+                        objectName: "paneDetails"
+                        text: pane.details
+                        font.pixelSize: 12
+                        color: "#c4c8d6"
+                    }
+                }
+            }
+            // What the difference's colors mean.
+            Rectangle {
+                objectName: "legend"
+                parent: flick
+                z: 2
+                visible: pane.legend
+                x: Math.max(12, pane.pictureLeft + 12)
+                y: Math.min(flick.height, pane.pictureTop + picture.height) - height - 12
+                width: legendRow.implicitWidth + 18
+                height: legendRow.implicitHeight + 10
+                radius: Math.min(5, theme.radius + 1)
+                color: Qt.rgba(0.04, 0.045, 0.06, 0.74)
+                Row {
+                    id: legendRow
+                    anchors.centerIn: parent
+                    spacing: 14
+                    Repeater {
+                        model: [
+                            { color: "#ffdc28", text: qsTr("A little different") },
+                            { color: "#ff2814", text: qsTr("Very different") },
+                            { color: "#e628dc", text: qsTr("Shown on only one") }
+                        ]
+                        delegate: Row {
+                            required property var modelData
+                            spacing: 6
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 8
+                                height: 8
+                                radius: 4
+                                color: modelData.color
+                            }
+                            Label {
+                                text: modelData.text
+                                font.pixelSize: 12
+                                color: "#dfe2ec"
+                            }
+                        }
+                    }
+                }
+            }
 
             // The swipe's divider, over the view rather than in what scrolls,
             // and the screens on each side of it.
@@ -111,7 +165,7 @@ Item {
                     delegate: Label {
                         required property var modelData
                         x: modelData.left ? divider.at - width - 10 : divider.at + 10
-                        y: 10
+                        y: Math.max(12, pane.pictureTop + 12)
                         visible: modelData.left ? x > 4 : x + width < divider.width - 4
                         text: modelData.text
                         font.pixelSize: 12
@@ -120,7 +174,7 @@ Item {
                         padding: 4
                         leftPadding: 8
                         rightPadding: 8
-                        background: Rectangle { color: Qt.rgba(0, 0, 0, 0.6); radius: 4 }
+                        background: Rectangle { color: Qt.rgba(0.04, 0.045, 0.06, 0.74); radius: Math.min(5, theme.radius + 1) }
                     }
                 }
                 // The handle is the whole line, a little wider to grab.
